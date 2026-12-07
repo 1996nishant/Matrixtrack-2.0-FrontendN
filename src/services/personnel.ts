@@ -68,6 +68,16 @@ export async function editPersonnel(cityId:string,user:User,updates:{name?:strin
  if(updates.modules){const enabled=await personnelModules(cityId);for(const m of updates.modules){if(!enabled.some(e=>e.id===m.moduleId))throw new Error('A selected module is not enabled.');const z=m.zoneIds.length?m.zoneIds:updates.zoneIds??user.assignedZoneIds??[],w=m.wardIds.length?m.wardIds:updates.wardIds??user.assignedWardIds??[];validatePersonnelScope(cityId,z,w,user.role);if(['QC','ULB_OFFICER'].includes(user.role)&&(z.some(id=>!updates.zoneIds?.includes(id))||w.some(id=>!updates.wardIds?.includes(id))))throw new Error('Module scopes must stay within the city assignment.');if(user.role==='COMMISSIONER'&&m.canWrite)throw new Error('Commissioner module access must be view-only.');}if(user.role==='ACTION_OFFICER'&&!updates.modules.length)throw new Error('IEC users require at least one module.');}
  assertCityAdmin(cityId);const result=await writeApi(`/city/users/${encodeURIComponent(user.id)}`,'PATCH',updates);if(updates.password!==undefined&&result.passwordUpdated!==true)throw new Error('The server did not confirm the password reset. Refresh and try again; contact support if this continues.');await matrixStore.refreshPersonnel();return result;
 }
+export async function ensureEmployeeSweepingAccess(cityId:string,user:User,zoneId:string,wardId:string){
+ if(user.cityId!==cityId||user.role!=='EMPLOYEE')throw new Error('Select an employee from this city.');
+ const enabled=await personnelModules(cityId),sweeping=enabled.find(module=>module.key==='SWEEPING');
+ if(!sweeping)throw new Error('Sweeping is not enabled for this city.');
+ const assignments=(user.moduleAssignments||[]).filter(module=>module.id).map(module=>({moduleId:module.id!,canWrite:module.canWrite!==false,zoneIds:[...(module.zoneIds||[])],wardIds:[...(module.wardIds||[])]}));
+ const existing=assignments.find(module=>module.moduleId===sweeping.id);
+ if(existing){existing.canWrite=true;existing.zoneIds=[...new Set([...existing.zoneIds,zoneId])];existing.wardIds=[...new Set([...existing.wardIds,wardId])];}
+ else assignments.push({moduleId:sweeping.id,canWrite:true,zoneIds:[zoneId],wardIds:[wardId]});
+ await editPersonnel(cityId,user,{modules:assignments});
+}
 export function personnelImportRows(cityId:string,rows:string[][]){
  assertCityAdmin(cityId);if(rows.length<2||PERSONNEL_HEADERS.some((h,i)=>rows[0]?.[i]?.trim().toLowerCase()!==h.toLowerCase()))throw new Error('Use the provided personnel import template.');
  const {zones,wards}=matrixStore.getData();const emails=new Set<string>();const existing=new Set(matrixStore.getUsers(cityId).map(u=>u.email.toLowerCase()));
