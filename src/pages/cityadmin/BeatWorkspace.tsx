@@ -1,16 +1,17 @@
 import React,{useState} from 'react';
-import type {Beat,BeatPoint,City,Zone,Ward} from '../../types';
+import type {Beat,BeatPoint,City,User,Zone,Ward} from '../../types';
 import {matrixStore} from '../../services/store';
 import {api} from '../../services/api';
 import {updateBeatPoints,updateBeat,assignBeatMember} from '../../services/citySetup';
 import {Modal} from '../../components/common/Modal';
 import {BeatRouteMap,routeCoordinates} from '../../components/map/BeatRouteMap';
+import {personnelAssignedToWard} from '../../services/personnelScope';
 
-export function BeatWorkspace({beat,city,zones,wards,onClose,onSaved,initialAssignRole}:{beat:Beat;city:City;zones:Zone[];wards:Ward[];onClose:()=>void;onSaved:()=>void;initialAssignRole?:'SUPERVISOR'|'EMPLOYEE'}){
+export function BeatWorkspace({beat,city,zones,wards,users,onClose,onSaved,initialAssignRole}:{beat:Beat;city:City;zones:Zone[];wards:Ward[];users:User[];onClose:()=>void;onSaved:()=>void;initialAssignRole?:'SUPERVISOR'|'EMPLOYEE'}){
  const [tab,setTab]=useState(initialAssignRole?'assign':'route'),[points,setPoints]=useState<BeatPoint[]>(beat.points||[]),[busy,setBusy]=useState(false),[error,setError]=useState(''),[zone,setZone]=useState(beat.zoneId),[ward,setWard]=useState(beat.wardId),[area,setArea]=useState(beat.areaId),[name,setName]=useState(beat.name),[file,setFile]=useState<File>(),[role,setRole]=useState<'SUPERVISOR'|'EMPLOYEE'>(initialAssignRole||'SUPERVISOR'),[candidates,setCandidates]=useState<any[]>([]),[assignee,setAssignee]=useState(''),[employeeSearch,setEmployeeSearch]=useState(''),[segmentIds,setSegmentIds]=useState<string[]>([]);
  const areas=matrixStore.getData().areas.filter(a=>a.cityId===city.id&&a.wardId===ward);
  const run=async(action:()=>Promise<unknown>)=>{if(busy)return;setBusy(true);setError('');try{await action();onSaved();}catch(e){setError(e instanceof Error?e.message:'Unable to save Beat.');}finally{setBusy(false);}};
- const loadCandidates=async(next:'SUPERVISOR'|'EMPLOYEE')=>{if(next!==role)setEmployeeSearch('');setRole(next);setAssignee('');setCandidates([]);setBusy(true);setError('');try{const rows=await api<any[]>(`/city/areas/${encodeURIComponent(beat.id)}/potential-assignees?role=${next}`);setCandidates(rows.filter(u=>u.matchesContext!==false));}catch(e){setError(e instanceof Error?e.message:'Unable to load team members.');}finally{setBusy(false);}};
+ const loadCandidates=async(next:'SUPERVISOR'|'EMPLOYEE')=>{if(next!==role)setEmployeeSearch('');setRole(next);setAssignee('');setCandidates([]);setBusy(true);setError('');try{if(next==='EMPLOYEE'){const targetWard=wards.find(w=>w.id===beat.wardId&&w.cityId===city.id);setCandidates(targetWard?users.filter(u=>u.cityId===city.id&&u.role==='EMPLOYEE'&&!u.isDeleted&&personnelAssignedToWard(u,targetWard)).map(u=>({...u,matchesContext:true})):[]);return;}const rows=await api<any[]>(`/city/areas/${encodeURIComponent(beat.id)}/potential-assignees?role=${next}`);setCandidates(rows.filter(u=>u.matchesContext!==false));}catch(e){setError(e instanceof Error?e.message:'Unable to load team members.');}finally{setBusy(false);}};
  const visibleEmployees=role==='EMPLOYEE'?candidates.filter(u=>!employeeSearch||`${u.employeeId||''} ${u.name||''}`.toLowerCase().includes(employeeSearch.trim().toLowerCase())):[];
  React.useEffect(()=>{if(initialAssignRole)void loadCandidates(initialAssignRole);},[]);
  const suggest=()=>{const coords=routeCoordinates(beat.geometry);if(coords.length<2){setError('A route with at least two coordinates is required. Enter five points manually or upload a route in Edit Beat.');return;}setError('');setPoints(Array.from({length:5},(_,i)=>{const [lat,lng]=coords[Math.round((coords.length-1)*i/4)];return {lat,lng,label:`P${i+1}`};}));};
