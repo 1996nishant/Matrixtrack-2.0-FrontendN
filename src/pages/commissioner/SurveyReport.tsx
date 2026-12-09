@@ -14,10 +14,10 @@ type WardReport = { ward: Ward; counts: Record<SurveyModule, SurveyCounts>; peop
 type SiDecision = 'accepted' | 'rejected' | 'other' | 'pending';
 type SiDetail = { report: OperationalReport; wardName: string; siName: string; decision: SiDecision; remarks: string };
 type SiGroup = { key: string; wardName: string; siName: string; accepted: number; rejected: number; other: number; pending: number };
-const MODULES: { id: SurveyModule; total: string; done: string; pending: string }[] = [
-  { id: 'sweeping', total: 'Total Beats', done: 'Beats Surveyed', pending: 'Pending Beats' },
-  { id: 'litter_bins', total: 'Total Assigned Litter bins', done: 'Litterbin Surveyed', pending: 'Pending litterbin Surveyed' },
-  { id: 'toilets', total: 'Total Assigned Toilets', done: 'Toilet Surveyed', pending: 'Pending Toilet' },
+const MODULES: { id: SurveyModule; target: string; done: string; pending: string }[] = [
+  { id: 'sweeping', target: 'beats', done: 'Beats Surveyed', pending: 'Pending Beats' },
+  { id: 'litter_bins', target: 'litter bins', done: 'Litterbin Surveyed', pending: 'Pending litterbin Surveyed' },
+  { id: 'toilets', target: 'toilets', done: 'Toilet Surveyed', pending: 'Pending Toilet' },
 ];
 const EMPTY_COUNTS = (): SurveyCounts => ({ total: 0, surveyed: new Set(), uncertain: false });
 const number = (value: number) => value.toLocaleString('en-IN');
@@ -100,6 +100,7 @@ export function SurveyReport({ city, wards, assets, reports, from, to, inventory
   const notReportedRows = rows.filter(row => !row.hasSurvey);
 
   const periodLabel = from === to ? new Date(`${to}T12:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' }) : `${new Date(`${from}T12:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })} - ${new Date(`${to}T12:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })}`;
+  const targetPrefix=from===today&&to===today?"Today's target":"Target in selected period";
   const unassignedAssets = assets.filter(asset => isSurveyModule(asset.module) && !asset.wardId).length;
   const applyPeriod = (key: string) => {
     setPeriodError('');
@@ -109,7 +110,7 @@ export function SurveyReport({ city, wards, assets, reports, from, to, inventory
   };
   const printReport = () => {
     if (!previewOpen) setPreviewOpen(true);
-    window.setTimeout(() => printElement(`Survey Report - ${periodLabel}`, formattedRef.current, 'Counts show unique registered assets with at least one submitted survey in the selected dates.'), 80);
+    window.setTimeout(() => printElement(`Survey Report - ${periodLabel}`, formattedRef.current, 'Target is all tracked assigned assets. Surveyed counts are unique assets with a submitted report in the selected dates.'), 80);
   };
 
   return <>
@@ -146,7 +147,7 @@ export function SurveyReport({ city, wards, assets, reports, from, to, inventory
             const total = inventoryAvailable ? number(count.total) : '-';
             const surveyed = unavailable ? '-' : number(count.surveyed.size);
             const pending = unavailable ? '-' : number(Math.max(0, count.total - count.surveyed.size));
-            return <React.Fragment key={module.id}><li><b>{module.total}:</b> {total}</li><li><b>{module.done}:</b> {surveyed}</li><li><b>{module.pending}:</b> {pending}</li></React.Fragment>;
+            return <React.Fragment key={module.id}><li><b>{targetPrefix} - {module.target}:</b> {total}</li><li><b>{module.done}:</b> {surveyed}</li><li><b>{module.pending}:</b> {pending}</li></React.Fragment>;
           })}</ul>
         </article>;
       })}
@@ -168,14 +169,14 @@ export function SurveyReport({ city, wards, assets, reports, from, to, inventory
               const total=inventoryAvailable?number(count.total):'-';
               const surveyed=unavailable?'-':number(count.surveyed.size);
               const pending=unavailable?'-':number(Math.max(0,count.total-count.surveyed.size));
-              return <React.Fragment key={module.id}><li>{module.total}: {total}</li><li>{module.done}: {surveyed}</li><li>{module.pending}: {pending}</li></React.Fragment>;
+              return <React.Fragment key={module.id}><li>{targetPrefix} - {module.target}: {total}</li><li>{module.done}: {surveyed}</li><li>{module.pending}: {pending}</li></React.Fragment>;
             })}</ul>
           </article>;
         })}
       </div>}
       {!loading&&!incomplete&&notReportedRows.length>0&&<section className="survey-report__not-surveyed"><h3>No survey submitted</h3><p>{notReportedRows.map(({ward})=>`Ward ${ward.name.replace(/^ward\s*/i,'')}`).join(', ')}</p></section>}
     </div>
-    <footer><button type="button" onClick={()=>setPreviewOpen(false)}>Close</button><button type="button" className="survey-report-modal__print" onClick={()=>printElement(`Survey Report - ${periodLabel}`,formattedRef.current,'Counts show unique registered assets with at least one submitted survey in the selected dates.')}><Printer size={14}/>Print report</button></footer>
+    <footer><button type="button" onClick={()=>setPreviewOpen(false)}>Close</button><button type="button" className="survey-report-modal__print" onClick={()=>printElement(`Survey Report - ${periodLabel}`,formattedRef.current,'Target is all tracked assigned assets. Surveyed counts are unique assets with a submitted report in the selected dates.')}><Printer size={14}/>Print report</button></footer>
   </section></div>}
   <SiSurveyReportModal open={siPreviewOpen} onClose={()=>setSiPreviewOpen(false)} reports={reports} wards={wards} modules={activeModules} loading={loading} unavailable={incomplete} periodLabel={periodLabel}/>
   </>;
