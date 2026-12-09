@@ -82,6 +82,20 @@ export function SurveyReport({ city, wards, assets, reports, from, to, inventory
     const values = [...wardMap.values()].filter(row => activeModules.some(({ id }) => row.counts[id].total > 0) || row.hasSurvey).sort((a, b) => geographyOrder(a.ward, b.ward));
     return { rows: values, surveyors: people.size, surveyedWards: values.filter(row => row.hasSurvey).length };
   }, [assets, reports, wards, city.id, activeModules, from, to]);
+  const surveyProgress = useMemo(() => {
+    let target = 0, completed = 0, uncertain = false;
+    for (const row of rows) for (const module of activeModules) {
+      const count = row.counts[module.id];
+      target += count.total;
+      completed += count.surveyed.size;
+      uncertain ||= count.uncertain;
+    }
+    return { target, completed, uncertain };
+  }, [rows, activeModules]);
+  const progressAvailable = inventoryAvailable && !incomplete && !surveyProgress.uncertain;
+  const progressPercent = surveyProgress.target > 0 && progressAvailable
+    ? Math.round((surveyProgress.completed / surveyProgress.target) * 100)
+    : null;
   const reportedRows = rows.filter(row => row.hasSurvey);
   const notReportedRows = rows.filter(row => !row.hasSurvey);
 
@@ -113,8 +127,11 @@ export function SurveyReport({ city, wards, assets, reports, from, to, inventory
     <div className="survey-report__summary">
       <article><span><Users size={14}/>Surveyors submitting reports</span><strong>{loading?'…':incomplete?'—':number(surveyors)}</strong><small>Unique report submitters in this period</small></article>
       <article><span>Wards with surveys</span><strong>{loading?'…':incomplete?'—':number(surveyedWards)}</strong><small>Of {number(rows.length)} wards with tracked assets</small></article>
+      <article><span>{from===today&&to===today?'Today’s survey target':'Unique survey target in period'}</span><strong>{loading?'…':!progressAvailable?'—':number(surveyProgress.target)}</strong><small>Tracked assigned beats, litter bins and toilets</small></article>
+      <article><span>{from===today&&to===today?'Work completed today':'Work completed in period'}</span><strong>{loading?'…':!progressAvailable?'—':number(surveyProgress.completed)}</strong><small>{progressPercent==null?'Unique tracked assets with submitted surveys':`${progressPercent}% of target · ${number(surveyProgress.completed)} of ${number(surveyProgress.target)} assets surveyed`}</small></article>
+      <article><span>Target remaining</span><strong>{loading?'…':!progressAvailable?'—':number(Math.max(0,surveyProgress.target-surveyProgress.completed))}</strong><small>Tracked assets without a survey in this period</small></article>
     </div>
-    <p className="survey-report__note">Use the period menu or the page date filter to view another range. Surveyed counts are unique assets with at least one submitted report; repeat surveys do not increase the count.</p>
+    <p className="survey-report__note">Target is the total tracked assigned assets for the selected period. Surveyed counts are unique assets with at least one submitted report; repeat surveys do not increase the count. Use the period menu or page date filter to view another range.</p>
     {!inventoryAvailable && <p className="survey-report__error">Asset inventory is unavailable, so total and pending counts cannot be confirmed.</p>}
     {unassignedAssets > 0 && <p className="survey-report__error">{number(unassignedAssets)} assets have no ward assignment and are not included in ward totals.</p>}
     {relevantFailedModules.length > 0 && <p className="survey-report__error">Some survey modules could not load all reports; their surveyed and pending counts are unavailable.</p>}
