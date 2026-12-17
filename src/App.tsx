@@ -38,6 +38,7 @@ const CommissionerWorkspace=lazy(()=>import('./pages/commissioner/CommissionerWo
 const CommissionerHome=lazy(()=>import('./pages/commissioner/CommissionerHome').then(m=>({default:m.CommissionerHome})));
 const UlbDashboard=lazy(()=>import('./pages/ulbofficer/UlbDashboard').then(m=>({default:m.UlbDashboard})));
 const UlbWorkspace=lazy(()=>import('./pages/ulbofficer/UlbWorkspace').then(m=>({default:m.UlbWorkspace})));
+const BeatAreaTypeRequestsPage=lazy(()=>import('./pages/ulbofficer/BeatAreaTypeRequestsPage').then(m=>({default:m.BeatAreaTypeRequestsPage})));
 import { CommissionerToolbar } from './components/layout/CommissionerToolbar';
 const PlantProcessing=lazy(()=>import('./pages/commissioner/PlantProcessing').then(m=>({default:m.PlantProcessing})));
 const UserPerformance=lazy(()=>import('./pages/commissioner/UserPerformance').then(m=>({default:m.UserPerformance})));
@@ -536,6 +537,7 @@ export function Dashboard({ initialPage }: { initialPage?: string } = {}) {
               onRefresh={() => setStoreRevision(r => r + 1)}
             />
           )}
+          {activePageId === 'ulb_beat_area_types' && <BeatAreaTypeRequestsPage city={effectiveCity} />}
 
 
           {['comm_user_perf','ulb_user_perf','ca_user_perf'].includes(activePageId) && <UserPerformance city={effectiveCity} users={users} zones={zones} wards={wards}/>}

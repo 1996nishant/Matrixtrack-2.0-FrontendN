@@ -134,6 +134,9 @@ export interface Beat {
   zoneId: string;
   wardId: string;
   areaId: string;
+  areaType?: string | null;
+  pendingAreaType?: string | null;
+  areaTypeStatus?: string | null;
   beatNumber: string;
   name: string;
   lengthKm: number;
