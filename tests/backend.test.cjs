@@ -7,6 +7,7 @@ for (const extension of ['.ts', '.tsx']) require.extensions[extension] = (module
   const source = fs.readFileSync(filename, 'utf8').replaceAll('import.meta.env', '({})');
   module._compile(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText, filename);
 };
+require.extensions['.css'] = () => {};
 const values = new Map();
 global.sessionStorage = { getItem: key => values.get(key) || null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) };
 global.window = new EventTarget();
@@ -14,6 +15,21 @@ const { api, pages, getToken, setToken } = require('../src/services/api.ts');
 const { matrixStore } = require('../src/services/store.ts');
 const { mapReport, mapCity } = require('../src/services/adapters.ts');
 const profile = { id: 'user-a', role: 'CITY_ADMIN', name: 'Test Administrator', email: 'admin@example.test', cityId: 'city-a' };
+
+test('ULB report rows carry Daroga alert/reminder counts and merged same-day beats add their counts',()=>{
+ const report=mapReport({id:'r1',darogaAlertsSent:2,darogaRemindersSent:3},'sweeping','city-a',[]);
+ assert.equal(report.darogaAlertsSent,2);assert.equal(report.darogaRemindersSent,3);
+ const oldBackend=mapReport({id:'old'},'sweeping','city-a',[]);
+ assert.equal(oldBackend.darogaAlertsSent,undefined);assert.equal(oldBackend.darogaRemindersSent,undefined);
+ const {mergeBeatReport}=require('../src/services/ulbReportRegister.ts');
+ const base={module:'sweeping',assetId:'beat-1',zoneId:'zone-1',wardId:'ward-1',status:'REJECTED'};
+ const merged=mergeBeatReport([
+  {...base,id:'sweeping:r1',submittedAt:'2026-12-20T01:00:00Z',raw:{id:'r1',darogaAlertsSent:1,darogaRemindersSent:2}},
+  {...base,id:'sweeping:r2',submittedAt:'2026-12-20T02:00:00Z',raw:{id:'r2',darogaAlertsSent:2,darogaRemindersSent:1}},
+ ]);
+ assert.equal(merged.darogaAlertsSent,3);assert.equal(merged.darogaRemindersSent,3);
+ assert.equal(merged.raw.darogaAlertsSent,3);
+});
 
 test('current target comparison preserves report intake and labels the full selected period',()=>{
  const {summarizeZones,applyPerformanceTargets}=require('../src/services/commissioner.ts');
@@ -1034,8 +1050,12 @@ test('ULB corrective action accepts pending reports, requires remarks and preser
   const request = requests.at(-1); assert.equal(request.options.method, 'PATCH'); assert.deepEqual(JSON.parse(request.options.body), { status: 'ACTION_REQUIRED', remarks: 'Cleanup needed' });
 });
 
-test('ULB corrective action success refreshes the report queue and Commissioner cannot submit it', async () => {
+for (const role of ['ULB_OFFICER','COMMISSIONER']) test(role+' corrective action success refreshes the report queue and prevents duplicates', async () => {
+
   const r = await ulbReportSession(), original = global.fetch; let updated = false;
+  matrixStore.currentUser.role = role;
+  assert.equal(matrixStore.hasCapability(matrixStore.currentUser,'escalateOperationalReport','another-city'),false);
+  await assert.rejects(matrixStore.escalateOperationalReport(r.id,'  ','',matrixStore.currentUser),/reason/);
   global.fetch = async (url, options = {}) => {
     const path = new URL(url, 'http://localhost').pathname;
     if (path.endsWith('/records/record-a/status')) { updated = true; return json({ success: true }); }
@@ -1045,8 +1065,8 @@ test('ULB corrective action success refreshes the report queue and Commissioner 
   };
   await matrixStore.escalateOperationalReport(r.id, 'Fresh cleanup needed', '', matrixStore.currentUser);
   await matrixStore.ensurePage('ulb_reports'); await matrixStore.loadCollection('reports'); assert.equal(updated, true); assert.equal(matrixStore.getReports()[0].status, 'action_required');
-  matrixStore.currentUser.role = 'COMMISSIONER'; const count = requests.length;
-  await assert.rejects(matrixStore.escalateOperationalReport(r.id, 'Another request', '', matrixStore.currentUser), /cannot request/); assert.equal(requests.length, count);
+  const count = requests.length;
+  await assert.rejects(matrixStore.escalateOperationalReport(r.id, 'Another request', '', matrixStore.currentUser), /only on Pending/); assert.equal(requests.length, count);
 });
 
 test('ULB overview derives scoped outcomes and targets only from complete authorized registers', () => {
@@ -1430,8 +1450,8 @@ test('module cards keep required total independent when targets change and disti
   const React = require('react'), { renderToStaticMarkup } = require('react-dom/server'), { ModuleDelivery } = require('../src/pages/commissioner/ModuleDelivery.tsx');
   const official = summarizeZones({ zones: [{ modules: [{ module: 'TOILET', target: 9, targetConfigured: true, completed: 5, siPending: 3, cleaned: 2, notCleaned: 1, actionRequired: 1, actionTaken: 2 }] }] });
   const html = renderToStaticMarkup(React.createElement(ModuleDelivery, { modules: ['toilets'], pulse: { official, pending: 0, errors: {} }, data, loading: false, zone: '', ward: '', onInspect: () => { } }));
-  assert.match(html, /inspection-module-card/); assert.doesNotMatch(html, /<table/); assert.doesNotMatch(html, /inspection-card-details|Target &amp; action details/); assert.match(html, /data-metric="pending-locations">78/); assert.match(html, /data-module-ai="toilets"/); assert.match(html, /data-metric="achievement" data-met="true">100%/); assert.match(html, /data-metric="pending_review">3/); assert.match(html, /data-metric="action_taken">2/);
-  const { COMMISSIONER_TERMS } = require('../src/services/commissionerTerms.ts'); for (const key of ['target', 'pending', 'pendingReview', 'cleaned', 'notCleaned', 'unique', 'coverage', 'actionRequired', 'actionTaken']) assert.ok(html.includes(COMMISSIONER_TERMS[key]), key);
+  assert.match(html, /inspection-module-card/); assert.doesNotMatch(html, /<table/); assert.doesNotMatch(html, /inspection-card-details|Target &amp; action details/); assert.match(html, /data-metric="not-inspected"><button[^>]*>78/); assert.match(html, /data-module-ai="toilets"/); assert.match(html, /data-metric="achievement" data-met="true">100%/); assert.match(html, /data-metric="pending_review">3/); assert.match(html, /data-metric="all_actions_taken">2/);
+  const { COMMISSIONER_TERMS } = require('../src/services/commissionerTerms.ts'); for (const label of [COMMISSIONER_TERMS.target, 'Not yet inspected', 'Pending review', 'Cleaned', 'Not cleaned', 'Assets inspected', 'coverage', 'ULB action required', 'IEC action taken']) assert.ok(html.includes(label), label);
 });
 
 test('a numeric backend target is not evidence of configuration, and empty saved targets override an unverified reference', () => {
@@ -1464,7 +1484,7 @@ test('compact cards fall back to total inspections required and keep duplicated 
   const React = require('react'), { renderToStaticMarkup } = require('react-dom/server'), { ModuleDelivery } = require('../src/pages/commissioner/ModuleDelivery.tsx');
   const html = renderToStaticMarkup(React.createElement(ModuleDelivery, { modules: ['toilets'], pulse: { official, pending: 0, errors: {} }, data, loading: false, zone: '', ward: '', onInspect: () => { } }));
   assert.match(html, /data-metric="target" data-state="full_coverage">87/); assert.match(html, /data-metric="achievement"/); assert.match(html, /data-metric="entities">87/);
-  assert.doesNotMatch(html, /inspection-card-details|data-metric="completed"|data-metric="reference"|Backend reference count/); assert.match(html, /data-metric="inspections">1/); assert.match(html, /data-metric="pending-locations">86/);
+  assert.doesNotMatch(html, /inspection-card-details|data-metric="completed"|data-metric="reference"|Backend reference count/); assert.match(html, /data-metric="achieved"><button[^>]*>1</); assert.match(html, /data-metric="not-inspected"><button[^>]*>86/);
   const context = { city: { id: 'city-a', name: 'Test City' }, from: '2026-10-31', to: '2026-10-31', zones: [], wards: [], coverage: data, pulse: { official, pending: 0, errors: {} } };
   const answer = answerInsight('Is a target set for toilets?', context).text; assert.match(answer, /Inspection target: 87/); assert.match(answer, /The inspection target is current registered locations multiplied by selected days/); assert.match(answer, /Pending inspections: 86/); assert.doesNotMatch(answer, /Not verified|Backend reference count/);
 });
@@ -1544,7 +1564,7 @@ test('coverage distinguishes 218 recorded inspections from 189 credited toward a
   const official = summarizeZones({ zones: [{ zoneId: 'z', zoneName: 'Zone 1', modules: [{ module: 'TOILET', target: 1511, completed: 189, targetConfigured: true }] }] });
   const html = renderToStaticMarkup(React.createElement(CoverageOverview, { data, loading: false, zone: '', ward: '', zones: [], rankings: [], official, from: '2026-10-31', to: '2026-10-31', onZone: () => { } }));
   const metrics=require('../src/services/inspectionMetrics.ts').inspectionMetrics(data,{},official.totals);assert.equal(metrics.achieved,218);assert.equal(metrics.delivery.completed,189);assert.equal(metrics.delivery.target,1511);
-  assert.match(html,/Unique assets inspected: 218/);assert.match(html,/About Coverage and inspection targets/);assert.doesNotMatch(html,/employee assignments, inspection completeness|189 of 1,511 inspections completed|29 rejected|29 incomplete/);
+  assert.match(html,/Covered<\/dt><dd>218</);assert.match(html,/9.2% of registered locations/);assert.doesNotMatch(html,/employee assignments, inspection completeness|189 of 1,511 inspections completed|29 rejected|29 incomplete/);
 });
 
 
@@ -1862,7 +1882,7 @@ test('Commissioner overview and module cards use register statuses even when zon
   const data = { ...emptyCoverage(), inventoryAvailable: true, modules: ['sweeping'], from: '2026-10-26', to: '2026-11-01', assets: [{ id: 'a', module: 'sweeping', zoneId: 'z', wardId: 'w' }], visits: Array.from({ length: 200 }, (_, i) => ({ id: String(i), module: 'sweeping', assetId: 'a', zoneId: 'z', wardId: 'w', submittedAt: '2026-10-26T01:00:00Z', status: i < 10 ? 'APPROVED' : i < 170 ? 'SUBMITTED' : 'ESCALATED' })) };
   const pulse = { pending: 0, errors: {}, official: summarizeZones({ zones: [{ zoneId: 'z', modules: [{ module: 'SWEEPING', cleaned: 999, siPending: 999 }] }] }) };
   const html = renderToStaticMarkup(React.createElement(OverviewInsights, { pulse, data, onInspect: () => { } })); assert.match(html, /200 total inspection records/); assert.match(html, /Escalated/); assert.match(html, /<strong>30<\/strong>/); assert.doesNotMatch(html, />999</);
-  const card = renderToStaticMarkup(React.createElement(ModuleDelivery, { modules: ['sweeping'], pulse, data, loading: false, zone: '', ward: '', onInspect: () => { } })); assert.match(card, /data-metric="target" data-state="full_coverage">7/); assert.match(card, /data-metric="pending_review">160/); assert.match(card, /data-metric="escalated">30/); assert.doesNotMatch(card, />999</);
+  const card = renderToStaticMarkup(React.createElement(ModuleDelivery, { modules: ['sweeping'], pulse, data, loading: false, zone: '', ward: '', onInspect: () => { } })); assert.match(card, /data-metric="target" data-state="full_coverage">7/); assert.match(card, /data-metric="pending_review">160/); assert.match(card, /data-metric="actions_pending">30/); assert.doesNotMatch(card, />999</);
 });
 
 
@@ -2399,12 +2419,12 @@ test('Commissioner overview renders multi-zone and ward totals consistently acro
  let stateIndex=0,requested;
  React.useState=initial=>savedState(stateIndex++===0?['z1','z2']:stateIndex===2?['w1','w3']:initial);
  coverageHook.useInspectionCoverage=()=>({loading:false,data:{...emptyCoverage(),inventoryAvailable:true,modules:['sweeping'],assets,visits}});
- commissioner.useCityPulse=(city,from,to,z,w,revision,topics,geo)=>{requested={z,w,geo};const users={u:{rows:wards.map(ward=>({wardId:ward.id,zoneName:zones.find(zone=>zone.id===ward.zoneId).name,module:'SWEEPING',source:'ADMIN',target:10,credit:1}))}};return {pending:0,errors:{},official:commissioner.applyPerformanceTargets(commissioner.ulbInspectionSummary({modules:['sweeping'],assets:[],visits:[],inventoryAvailable:true,failedModules:[]},zones.filter(zone=>z.includes(zone.id)),w),users,w),performance:{SUPERVISOR:users},attendance:{present:2,absent:1,attendanceRate:66.7},rankings:[]};};
+ commissioner.useCityPulse=(city,from,to,z,w,revision,topics,geo)=>{requested={z,w,geo};const users={u:{rows:wards.map(ward=>({wardId:ward.id,zoneName:zones.find(zone=>zone.id===ward.zoneId).name,module:'SWEEPING',source:'ADMIN',target:10,credit:1}))}};return {pending:0,errors:{},official:commissioner.applyPerformanceTargets(commissioner.ulbInspectionSummary({modules:['sweeping'],assets:[],visits:[],inventoryAvailable:true,failedModules:[]},zones.filter(zone=>z.includes(zone.id)),w),users,w),performance:{SUPERVISOR:users},attendance:{present:2,absent:1,dailyAttendanceRate:66.7},rankings:[]};};
  try{
   const html=renderToStaticMarkup(React.createElement(CommissionerHome,{city:{id:'c',name:'City',enabledModules:['sweeping']},zones,wards,reports:[],currentUser:{id:'comm',role:'COMMISSIONER'},noticeRequest:0,onNavigate:()=>{},onSelectReport:()=>{},onInspect:()=>{},onNoticeCount:()=>{}}));
   assert.deepEqual(requested,{z:['z1','z2'],w:['w1','w3'],geo:['z1','z2']});assert.match(html,/2 zones selected/);assert.match(html,/2 wards selected/);
   assert.doesNotMatch(html,/data-target-progress=/);assert.match(html,/CLEANLINESS INSIGHTS/);
-  assert.match(html,/data-metric="overview-inspections">2</);assert.match(html,/data-outcome="NOT_CLEAN"[^]*?<strong>2<\/strong>/);assert.match(html,/data-metric="entities">2</);assert.match(html,/66.7%/);assert.doesNotMatch(html,/>Ward 2<|>Ward 4<|>Zone 3</);
+  assert.match(html,/data-metric="overview-inspections">2</);assert.match(html,/AI suggests not clean: 2"/);assert.match(html,/data-metric="entities">2</);assert.match(html,/66.7%/);assert.doesNotMatch(html,/>Ward 2<|>Ward 4<|>Zone 3</);
  }finally{React.useState=savedState;coverageHook.useInspectionCoverage=savedCoverage;commissioner.useCityPulse=savedPulse;}
 });
 
@@ -2468,7 +2488,7 @@ test('operational map shows zone and ward boundaries while keeping location filt
  try{
   let tree=harness.render(read);await flush();tree=harness.render(read);assert.match(calls[0],/includeBoundaries=true/);assert.equal(map(tree).boundaries.length,5);assert.equal(find(tree,n=>n.props?.['aria-label']==='Boundary layer'),undefined);assert.equal(map(tree).assets.length,1);
   select(tree,'Map zone','z1');tree=harness.render(read);assert.deepEqual(map(tree).boundaries.map(b=>b.id),['z1','w1','w2']);assert.equal(map(tree).assets.length,1);select(tree,'Map ward','w2');tree=harness.render(read);assert.deepEqual(map(tree).boundaries.map(b=>b.id),['w2']);assert.equal(map(tree).assets.length,1);
-  find(tree,n=>n.props?.['aria-label']==='Reset map filters').props.onClick();tree=harness.render(read);assert.equal(map(tree).boundaries.length,5);assert.equal(map(tree).assets.length,1);assert.ok(boundaryTreeNodes(tree).some(n=>String(n.props?.children).includes('Zone & Ward boundaries are always shown')));
+  find(tree,n=>n.props?.['aria-label']==='Reset map filters').props.onClick();tree=harness.render(read);assert.equal(map(tree).boundaries.length,5);assert.equal(map(tree).assets.length,1);assert.ok(boundaryTreeNodes(tree).some(n=>String(n.props?.children).includes('Ward boundaries.')));
  }finally{harness.close();React.useMemo=savedMemo;apiModule.api=savedApi;}
 });
 

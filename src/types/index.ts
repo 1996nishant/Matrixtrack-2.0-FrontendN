@@ -134,6 +134,9 @@ export interface Beat {
   zoneId: string;
   wardId: string;
   areaId: string;
+  areaType?: string | null;
+  pendingAreaType?: string | null;
+  areaTypeStatus?: string | null;
   beatNumber: string;
   name: string;
   lengthKm: number;
@@ -250,6 +253,8 @@ export interface OperationalReport {
   photoRecaptureConfidence?: number | null;
   actionRequired?: boolean;
   actionTaken?: boolean;
+  darogaAlertsSent?: number;
+  darogaRemindersSent?: number;
   contacts?: {id?:string;role:string;name:string;phone?:string;email?:string;source:string}[];
   currentOwnerRole?: string;
   stageSince?: string;

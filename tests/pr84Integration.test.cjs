@@ -4,6 +4,15 @@ global.sessionStorage={getItem:()=>null};global.window=new EventTarget();
 const React=require('react'),{renderToStaticMarkup:render}=require('react-dom/server');
 const {AttendanceDailyChart}=require('../src/components/analytics/AttendanceDailyChart.tsx');
 const survey=require('../src/pages/commissioner/SurveyReport.tsx');
+test('shared GVP targets use ward inventory once across Darogas',()=>{
+ const target=survey.wardSurveyTarget;
+ assert.equal(target('ctu_gvp',3,{target:6,percent:100}),3);
+ assert.equal(target('ctu_gvp',1,{target:2,percent:100}),1);
+ assert.equal(target('ctu_gvp',3,{target:4,percent:50}),2);
+ assert.equal(target('ctu_gvp',3,{target:2}),2);
+ assert.equal(target('ctu_gvp',3,{target:6}),3);
+ assert.equal(target('ctu_gvp',3),3);
+});
 const city={id:'city',name:'City',enabledModules:['sweeping'],enabledProducts:[]},from='2026-11-01',to='2026-11-07';
 const ward={id:'w1',zoneId:'z1',cityId:'city',name:'Ward 1'};
 const asset={id:'beat1',module:'sweeping',wardId:'w1',zoneId:'z1',name:'Beat 1'};

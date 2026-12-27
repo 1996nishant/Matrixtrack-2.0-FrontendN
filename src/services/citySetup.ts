@@ -84,6 +84,6 @@ export async function deleteBeats(cityId:string,ids:string[]){
 export async function assignBeatMember(cityId:string,id:string,userId:string|null,role:'SUPERVISOR'|'EMPLOYEE',segmentIds:string[]=[]){
  assertCityAdmin(cityId);const beat=matrixStore.getBeats(cityId).find(b=>b.id===id);if(!beat)throw new Error('Beat is outside this city.');
  if(segmentIds.some(id=>!beat.segments?.some(s=>s.id===id)))throw new Error('Select sub-beats belonging to this Beat.');
- if(userId){const candidates=await api<any[]>(`/city/areas/${encodeURIComponent(id)}/potential-assignees?role=${role}`);if(!candidates.some(u=>u.id===userId&&u.matchesContext!==false))throw new Error('Select an eligible team member for this Beat.');}
+ if(userId&&role==='SUPERVISOR'){const candidates=await api<any[]>(`/city/areas/${encodeURIComponent(id)}/potential-assignees?role=${role}`);if(!candidates.some(u=>u.id===userId&&u.matchesContext!==false))throw new Error('Select an eligible team member for this Beat.');}
  assertCityAdmin(cityId);const result=await writeApi(`/city/areas/${encodeURIComponent(id)}/assign`,'POST',{userId,targetRole:role,...(segmentIds.length?{segmentIds}:{})});await matrixStore.refreshCollections(['beats']);return result;
 }

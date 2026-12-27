@@ -1,3 +1,4 @@
+import { surveyActivity } from '../../services/surveyActivity';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarDays, Printer, Users, X } from 'lucide-react';
 import type { City, OperationalModuleId, OperationalReport, Ward } from '../../types';
@@ -5,23 +6,33 @@ import type { MapAsset } from '../../services/operationsMap';
 import { datePreset } from '../../services/presentation';
 import { geographyOrder } from '../../services/wardInspections';
 import { matrixStore } from '../../services/store';
-import { todayIST } from '../../services/api';
+import { api, todayIST } from '../../services/api';
+import { moduleId } from '../../services/adapters';
 import { printElement } from '../../services/print';
 
-type SurveyModule = 'sweeping' | 'toilets' | 'litter_bins';
+type SurveyModule = 'sweeping' | 'toilets' | 'litter_bins' | 'nala' | 'ctu_gvp';
 type SurveyCounts = { total: number; surveyed: Set<string>; uncertain: boolean };
 type WardReport = { ward: Ward; counts: Record<SurveyModule, SurveyCounts>; people: Map<string, string>; assignedPeople: Map<string, string>; hasSurvey: boolean };
 type SiDecision = 'accepted' | 'rejected' | 'other' | 'pending';
 type SiDetail = { report: OperationalReport; wardName: string; siName: string; decision: SiDecision; remarks: string };
 type SiGroup = { key: string; wardName: string; siName: string; accepted: number; rejected: number; other: number; pending: number };
-const MODULES: { id: SurveyModule; total: string; done: string; pending: string }[] = [
-  { id: 'sweeping', total: 'Total Beats', done: 'Beats Surveyed', pending: 'Pending Beats' },
-  { id: 'litter_bins', total: 'Total Assigned Litter bins', done: 'Litterbin Surveyed', pending: 'Pending litterbin Surveyed' },
-  { id: 'toilets', total: 'Total Assigned Toilets', done: 'Toilet Surveyed', pending: 'Pending Toilet' },
+const MODULES: { id: SurveyModule; total: string; target: string; done: string; pending: string }[] = [
+  { id: 'sweeping', total: 'Total Beats', target: 'beats', done: 'Beats Surveyed', pending: 'Pending Beats' },
+  { id: 'litter_bins', total: 'Total Litter Bins', target: 'litter bins', done: 'Litterbin Surveyed', pending: 'Pending litterbin Surveyed' },
+  { id: 'toilets', total: 'Total Toilets', target: 'toilets', done: 'Toilet Surveyed', pending: 'Pending Toilet' },
+  { id: 'nala', total: 'Total Nalas', target: 'nalas', done: 'Nalas Surveyed', pending: 'Pending Nalas' },
+  { id: 'ctu_gvp', total: 'Total GVPs', target: 'GVPs', done: 'GVPs Surveyed', pending: 'Pending GVPs' },
 ];
 const EMPTY_COUNTS = (): SurveyCounts => ({ total: 0, surveyed: new Set(), uncertain: false });
+
+export function wardSurveyTarget(module: SurveyModule, total: number, entry?: { target: number; percent?: number }) {
+  if (!entry) return total;
+  if (module !== 'ctu_gvp') return entry.target;
+  // Multiple Darogas can share the same registered GVPs.
+  return entry.percent == null ? Math.min(total, entry.target) : Math.ceil(total * entry.percent / 100);
+}
 const number = (value: number) => value.toLocaleString('en-IN');
-const isSurveyModule = (value: OperationalModuleId): value is SurveyModule => value === 'sweeping' || value === 'toilets' || value === 'litter_bins';
+const isSurveyModule = (value: OperationalModuleId): value is SurveyModule => MODULES.some(module => module.id === value);
 
 interface Props {
   city: City;
@@ -38,12 +49,45 @@ interface Props {
 export function SurveyReport({ city, wards, assets, reports, from, to, inventoryAvailable, failedModules, loading }: Props) {
   const formattedRef = useRef<HTMLDivElement>(null);
   const [periodError, setPeriodError] = useState('');
+  const [dailyTargets, setDailyTargets] = useState<Map<string, { target: number; percent?: number }> | null>(null);
+  const [targetSourceFailed, setTargetSourceFailed] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [siPreviewOpen, setSiPreviewOpen] = useState(false);
   const choices = [['today', 'Today'], ['yesterday', 'Yesterday'], ['last_7_days', 'Last 7 days'], ['last_30_days', 'Last 30 days'], ['last_90_days', 'Last 90 days'], ['this_month', 'This month']] as const;
   const today = todayIST();
   const selectedPeriod = choices.find(([key]) => { const value = datePreset(key, today); return value.from === from && value.to === to; })?.[0] || 'selected';
   const activeModules = useMemo(() => MODULES.filter(module => city.enabledModules.includes(module.id)), [city.enabledModules]);
+  useEffect(() => {
+    const controller = new AbortController();
+    setDailyTargets(null);
+    setTargetSourceFailed(false);
+    const query = new URLSearchParams({
+      startDate: new Date(`${from}T00:00:00+05:30`).toISOString(),
+      endDate: new Date(`${to}T23:59:59.999+05:30`).toISOString(),
+      tzOffset: '-330',
+      view: 'score',
+    });
+    void api(`/city/users/daroga-performance?${query}`, { signal: controller.signal }).then(response => {
+      if (!response?.users || typeof response.users !== 'object' || Array.isArray(response.users)) throw new Error('Target response is incomplete.');
+      const targetRows = new Map<string, { target: number; percentages: number[] }>();
+      for (const user of Object.values(response.users) as any[]) for (const row of Array.isArray(user?.rows) ? user.rows : []) {
+        const module = moduleId(String(row.module || ''));
+        if (!row.wardId || !module || !['ADMIN', 'DEFAULT'].includes(row.source) || !Number.isFinite(Number(row.target))) continue;
+        const key = `${row.wardId}:${module}`;
+        const target = targetRows.get(key) || { target: 0, percentages: [] };
+        target.target += Number(row.target);
+        const percent = row.targetPercent == null ? NaN : Number(row.targetPercent);
+        if (row.source === 'ADMIN' && Number.isFinite(percent) && percent >= 0 && percent <= 100) target.percentages.push(percent);
+        targetRows.set(key, target);
+      }
+      const targets = new Map([...targetRows].map(([key, value]) => [key, {
+        target: value.target,
+        ...(value.percentages.length && value.percentages.every(percent => percent === value.percentages[0]) ? { percent: value.percentages[0] } : {}),
+      }]));
+      if (!controller.signal.aborted) setDailyTargets(targets);
+    }).catch(() => { if (!controller.signal.aborted) { setDailyTargets(new Map()); setTargetSourceFailed(true); } });
+    return () => controller.abort();
+  }, [city.id, from, to]);
   const relevantFailedModules = failedModules.filter(id=>activeModules.some(m=>m.id===id));
   const incomplete=relevantFailedModules.length>0;
   useEffect(() => {
@@ -52,9 +96,9 @@ export function SurveyReport({ city, wards, assets, reports, from, to, inventory
     window.addEventListener('keydown', closeOnEscape);
     return () => window.removeEventListener('keydown', closeOnEscape);
   }, [previewOpen, siPreviewOpen]);
-  const { rows, surveyors, surveyedWards } = useMemo(() => {
+  const { rows, surveyors, surveyedWards, activity, unidentified } = useMemo(() => {
     const wardMap = new Map<string, WardReport>();
-    for (const ward of wards.filter(item => item.cityId === city.id)) wardMap.set(ward.id, { ward, counts: { sweeping: EMPTY_COUNTS(), toilets: EMPTY_COUNTS(), litter_bins: EMPTY_COUNTS() }, people: new Map(), assignedPeople: new Map(), hasSurvey: false });
+    for (const ward of wards.filter(item => item.cityId === city.id)) wardMap.set(ward.id, { ward, counts: { sweeping: EMPTY_COUNTS(), toilets: EMPTY_COUNTS(), litter_bins: EMPTY_COUNTS(), nala: EMPTY_COUNTS(), ctu_gvp: EMPTY_COUNTS() }, people: new Map(), assignedPeople: new Map(), hasSurvey: false });
     for (const asset of assets) {
       if (!isSurveyModule(asset.module)) continue;
       const row = wardMap.get(asset.wardId);
@@ -66,8 +110,10 @@ export function SurveyReport({ city, wards, assets, reports, from, to, inventory
     }
     const registered = new Set(assets.map(asset => `${asset.module}:${asset.id}`));
     const people = new Map<string, string>();
+    const submissions: typeof reports[number][] = [];
     for (const report of reports) {
       if (report.cityId!==city.id || report.inspectionDate<from || report.inspectionDate>to || !activeModules.some(m=>m.id===report.moduleId)) continue;
+      submissions.push(report);
       const module = report.moduleId as SurveyModule;
       const ward = wardMap.get(report.wardId);
       const personName = report.submittedByName?.trim() || 'Name unavailable';
@@ -80,12 +126,27 @@ export function SurveyReport({ city, wards, assets, reports, from, to, inventory
       else ward.counts[module].surveyed.add(report.assetId);
     }
     const values = [...wardMap.values()].filter(row => activeModules.some(({ id }) => row.counts[id].total > 0) || row.hasSurvey).sort((a, b) => geographyOrder(a.ward, b.ward));
-    return { rows: values, surveyors: people.size, surveyedWards: values.filter(row => row.hasSurvey).length };
+    return { rows: values, activity:surveyActivity(submissions), unidentified:submissions.filter(r=>!r.submittedByUserId).length, surveyors: people.size, surveyedWards: values.filter(row => row.hasSurvey).length };
   }, [assets, reports, wards, city.id, activeModules, from, to]);
+  const surveyProgress = useMemo(() => {
+    let target = 0, completed = 0, uncertain = false;
+    for (const row of rows) for (const module of activeModules) {
+      const count = row.counts[module.id];
+      target += wardSurveyTarget(module.id, count.total, dailyTargets?.get(`${row.ward.id}:${module.id}`));
+      completed += count.surveyed.size;
+      uncertain ||= count.uncertain;
+    }
+    return { target, completed, uncertain };
+  }, [rows, activeModules, dailyTargets]);
+  const progressAvailable = inventoryAvailable && !incomplete && !surveyProgress.uncertain && dailyTargets !== null && !targetSourceFailed;
+  const progressPercent = surveyProgress.target > 0 && progressAvailable
+    ? Math.round((surveyProgress.completed / surveyProgress.target) * 100)
+    : null;
   const reportedRows = rows.filter(row => row.hasSurvey);
   const notReportedRows = rows.filter(row => !row.hasSurvey);
 
   const periodLabel = from === to ? new Date(`${to}T12:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' }) : `${new Date(`${from}T12:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })} - ${new Date(`${to}T12:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })}`;
+  const targetPrefix=from===today&&to===today?"Today's target":"Target in selected period";
   const unassignedAssets = assets.filter(asset => isSurveyModule(asset.module) && !asset.wardId).length;
   const applyPeriod = (key: string) => {
     setPeriodError('');
@@ -95,7 +156,7 @@ export function SurveyReport({ city, wards, assets, reports, from, to, inventory
   };
   const printReport = () => {
     if (!previewOpen) setPreviewOpen(true);
-    window.setTimeout(() => printElement(`Survey Report - ${periodLabel}`, formattedRef.current, 'Counts show unique registered assets with at least one submitted survey in the selected dates.'), 80);
+    window.setTimeout(() => printElement(`Survey Report - ${periodLabel}`, formattedRef.current, 'Targets use configured ward and module values; modules without a configured target use all tracked assigned assets. Surveyed counts are unique assets with a submitted report in the selected dates.'), 80);
   };
 
   return <>
@@ -113,23 +174,42 @@ export function SurveyReport({ city, wards, assets, reports, from, to, inventory
     <div className="survey-report__summary">
       <article><span><Users size={14}/>Surveyors submitting reports</span><strong>{loading?'…':incomplete?'—':number(surveyors)}</strong><small>Unique report submitters in this period</small></article>
       <article><span>Wards with surveys</span><strong>{loading?'…':incomplete?'—':number(surveyedWards)}</strong><small>Of {number(rows.length)} wards with tracked assets</small></article>
+      <article><span>{from===today&&to===today?'Today’s survey target':'Unique survey target in period'}</span><strong>{loading?'…':!progressAvailable?'—':number(surveyProgress.target)}</strong><small>Configured ward and module targets</small></article>
+      <article><span>{from===today&&to===today?'Work completed today':'Work completed in period'}</span><strong>{loading?'…':!progressAvailable?'—':number(surveyProgress.completed)}</strong><small>{progressPercent==null?'Unique tracked assets with submitted surveys':`${progressPercent}% of target · ${number(surveyProgress.completed)} of ${number(surveyProgress.target)} assets surveyed`}</small></article>
+      <article><span>Target remaining</span><strong>{loading?'…':!progressAvailable?'—':number(Math.max(0,surveyProgress.target-surveyProgress.completed))}</strong><small>Configured target work not yet completed</small></article>
     </div>
-    <p className="survey-report__note">Use the period menu or the page date filter to view another range. Surveyed counts are unique assets with at least one submitted report; repeat surveys do not increase the count.</p>
+    {!loading && activity.length > 0 && <div className="survey-report__si-table-wrap">
+      <table className="survey-report__si-table">
+        <caption>Surveyor activity {incomplete ? '(partial data)' : ''} - one working day per date with a submitted report (IST)</caption>
+        <thead><tr><th>Surveyor</th><th>Working days</th><th>Reports</th><th>Submission dates</th></tr></thead>
+        <tbody>{activity.map(person=><tr key={person.id}>
+          <td>{person.name}</td><td>{person.days.size}</td><td>{person.reports.size}</td>
+          <td><details><summary>View dates</summary>{[...person.days].sort().join(', ')}</details></td>
+        </tr>)}</tbody>
+      </table>
+    </div>}
+    {!loading && unidentified>0 && <p className="survey-report__error">{unidentified} reports without surveyor IDs excluded from working days.</p>}
+    <p className="survey-report__note">Targets use the configured ward and module targets for this period; modules without a configured target use all tracked assigned assets. Surveyed counts are unique assets with at least one submitted report; repeat surveys do not increase the count.</p>
     {!inventoryAvailable && <p className="survey-report__error">Asset inventory is unavailable, so total and pending counts cannot be confirmed.</p>}
     {unassignedAssets > 0 && <p className="survey-report__error">{number(unassignedAssets)} assets have no ward assignment and are not included in ward totals.</p>}
     {relevantFailedModules.length > 0 && <p className="survey-report__error">Some survey modules could not load all reports; their surveyed and pending counts are unavailable.</p>}
+    {targetSourceFailed && <p className="survey-report__error">Configured targets could not be loaded. Target totals are unavailable; refresh the report to retry.</p>}
     {loading ? <p className="survey-report__empty">Loading survey records for this period…</p> : reportedRows.length === 0 ? <p className="survey-report__empty">No matching submitted surveys are available. Check source availability above.</p> : <div className="survey-report__wards">
       {reportedRows.map(({ ward, counts, people, assignedPeople, hasSurvey }) => {
         const names = [...(people.size ? people.values() : assignedPeople.values())];
         const wardPeople = names.length ? names.join(', ') : 'Surveyor not assigned';
+        const wardModules = activeModules.filter(module => counts[module.id].total > 0);
         return <article className="survey-report__ward" key={ward.id}>
           <h3>Ward {ward.name.replace(/^ward\s*/i, '')} - {wardPeople}{hasSurvey ? '' : ' (No survey submitted)'}</h3>
-          <ul>{activeModules.map(module => {
+          <ul>{wardModules.map(module => {
             const count = counts[module.id], unavailable = !inventoryAvailable || relevantFailedModules.includes(module.id) || count.uncertain;
             const total = inventoryAvailable ? number(count.total) : '-';
+            const targetEntry = dailyTargets?.get(`${ward.id}:${module.id}`);
+            const target = dailyTargets === null ? '…' : targetSourceFailed ? 'Unavailable' : number(wardSurveyTarget(module.id, count.total, targetEntry));
+            const targetLabel = `${targetPrefix} - ${module.target}${targetEntry?.percent != null ? ` (${targetEntry.percent}%)` : ''}`;
             const surveyed = unavailable ? '-' : number(count.surveyed.size);
             const pending = unavailable ? '-' : number(Math.max(0, count.total - count.surveyed.size));
-            return <React.Fragment key={module.id}><li><b>{module.total}:</b> {total}</li><li><b>{module.done}:</b> {surveyed}</li><li><b>{module.pending}:</b> {pending}</li></React.Fragment>;
+            return <React.Fragment key={module.id}><li><b>{module.total}:</b> {total}</li><li><b>{targetLabel}:</b> {target}</li><li><b>{module.done}:</b> {surveyed}</li><li><b>{module.pending}:</b> {pending}</li></React.Fragment>;
           })}</ul>
         </article>;
       })}
@@ -144,21 +224,25 @@ export function SurveyReport({ city, wards, assets, reports, from, to, inventory
         {reportedRows.map(({ward,counts,people,assignedPeople,hasSurvey})=>{
           const names=[...(people.size?people.values():assignedPeople.values())];
           const wardPeople=names.length?names.join(', '):'Surveyor not assigned';
+          const wardModules=activeModules.filter(module=>counts[module.id].total>0);
           return <article key={ward.id}>
             <h4>Ward {ward.name.replace(/^ward\s*/i,'')} - {wardPeople}{hasSurvey?'':' (No survey submitted)'}</h4>
-            <ul>{activeModules.map(module=>{
+            <ul>{wardModules.map(module=>{
               const count=counts[module.id],unavailable=!inventoryAvailable||relevantFailedModules.includes(module.id)||count.uncertain;
               const total=inventoryAvailable?number(count.total):'-';
+              const targetEntry=dailyTargets?.get(`${ward.id}:${module.id}`);
+              const target=dailyTargets===null?'…':targetSourceFailed?'Unavailable':number(wardSurveyTarget(module.id,count.total,targetEntry));
+              const targetLabel=`${targetPrefix} - ${module.target}${targetEntry?.percent!=null?` (${targetEntry.percent}%)`:''}`;
               const surveyed=unavailable?'-':number(count.surveyed.size);
               const pending=unavailable?'-':number(Math.max(0,count.total-count.surveyed.size));
-              return <React.Fragment key={module.id}><li>{module.total}: {total}</li><li>{module.done}: {surveyed}</li><li>{module.pending}: {pending}</li></React.Fragment>;
+              return <React.Fragment key={module.id}><li>{module.total}: {total}</li><li>{targetLabel}: {target}</li><li>{module.done}: {surveyed}</li><li>{module.pending}: {pending}</li></React.Fragment>;
             })}</ul>
           </article>;
         })}
       </div>}
       {!loading&&!incomplete&&notReportedRows.length>0&&<section className="survey-report__not-surveyed"><h3>No survey submitted</h3><p>{notReportedRows.map(({ward})=>`Ward ${ward.name.replace(/^ward\s*/i,'')}`).join(', ')}</p></section>}
     </div>
-    <footer><button type="button" onClick={()=>setPreviewOpen(false)}>Close</button><button type="button" className="survey-report-modal__print" onClick={()=>printElement(`Survey Report - ${periodLabel}`,formattedRef.current,'Counts show unique registered assets with at least one submitted survey in the selected dates.')}><Printer size={14}/>Print report</button></footer>
+    <footer><button type="button" onClick={()=>setPreviewOpen(false)}>Close</button><button type="button" className="survey-report-modal__print" onClick={()=>printElement(`Survey Report - ${periodLabel}`,formattedRef.current,'Targets use configured ward and module values; modules without a configured target use all tracked assigned assets. Surveyed counts are unique assets with a submitted report in the selected dates.')}><Printer size={14}/>Print report</button></footer>
   </section></div>}
   <SiSurveyReportModal open={siPreviewOpen} onClose={()=>setSiPreviewOpen(false)} reports={reports} wards={wards} modules={activeModules} loading={loading} unavailable={incomplete} periodLabel={periodLabel}/>
   </>;

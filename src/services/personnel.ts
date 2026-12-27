@@ -19,7 +19,30 @@ export function validatePersonnelScope(cityId:string,zoneIds:string[],wardIds:st
  if(zoneIds.some(id=>!zones.some(z=>z.id===id&&z.cityId===cityId))||wardIds.some(id=>!wards.some(w=>w.id===id&&w.cityId===cityId&&zoneIds.includes(w.zoneId))))throw new Error('Each Ward must belong to a selected Zone in this city.');
  if(['QC','ULB_OFFICER','ZONAL_OFFICER'].includes(role)&&(!zoneIds.length||!wardIds.length))throw new Error('SIs, ULB Officers and Zonal Officers require a Zone and Ward.');
 }
-export async function createPersonnel(cityId:string,input:{name:string;email:string;phone:string;password:string;role:string;zoneIds:string[];wardIds:string[];moduleKeys:string[]}){
+export async function createPersonnel(cityId:string,input:{name:string;email:string;phone:string;password:string;employeeId?:string;role:string;zoneIds:string[];wardIds:string[];moduleKeys:string[];employeeOnly?:boolean}){
+ if(input.employeeOnly){
+   validatePersonnelScope(cityId,input.zoneIds,input.wardIds,input.role);
+   const employeeId=input.employeeId?.trim()||'';
+   if(!input.name.trim()||!/^[-\w]{3,50}$/.test(employeeId))throw new Error('Enter a name and an Employee ID with 3–50 letters, numbers, hyphens or underscores.');
+   if(input.zoneIds.length!==1||input.wardIds.length!==1)throw new Error('Choose one Zone and Ward.');
+   if(input.email&&!/^\S+@\S+\.\S+$/.test(input.email))throw new Error('Enter a valid email address.');
+   if(input.phone&&!/^\d{10}$/.test(input.phone))throw new Error('Phone must contain 10 digits.');
+   if(input.email&&matrixStore.getUsers(cityId).some(u=>u.email?.toLowerCase()===input.email.trim().toLowerCase()))throw new Error('This email is already registered. Use Edit user.');
+   if(input.phone&&matrixStore.getUsers(cityId).some(u=>u.phone?.replace(/\D/g,'').slice(-10)===input.phone))throw new Error('This mobile number is already registered. Use Edit user.');
+   if(matrixStore.getUsers(cityId).some(u=>u.employeeId?.toLowerCase()===employeeId.toLowerCase()))throw new Error('This Employee ID is already in use.');
+   const enabled=input.moduleKeys.length?await personnelModules(cityId):[];
+   if(input.moduleKeys.some(key=>!enabled.some(m=>m.key===key)))throw new Error('A selected module is not enabled for this city.');
+   assertCityAdmin(cityId);
+   const email=input.email.trim()?input.email.trim().toLowerCase():`employee-${employeeId.toLowerCase()}-${cityId}@matrixtrack.local`;
+   const password=input.password||`Generated-${crypto.randomUUID()}-A1`;
+   const result=await writeApi('/city/users','POST',{name:input.name.trim(),email,password,employeeId,role:input.role,zoneIds:input.zoneIds,wardIds:input.wardIds,...(input.phone?{phone:input.phone}:{}),modules:input.moduleKeys.map(key=>{const m=enabled.find(item=>item.key===key)!;return {moduleId:m.id,canWrite:true,zoneIds:input.zoneIds,wardIds:input.wardIds};})});
+   if(result?.success===false)throw new Error('Employee creation was not accepted.');
+   await matrixStore.refreshPersonnel();
+   const created=matrixStore.getUsers(cityId).find(user=>user.email?.toLowerCase()===email);
+   if(!created)throw new Error('Employee was created, but the directory could not confirm it. Refresh the page before creating another.');
+   if(created.employeeId!==employeeId){await writeApi(`/city/users/${encodeURIComponent(created.id)}`,'PATCH',{employeeId});await matrixStore.refreshPersonnel();}
+   return result;
+ }
  validatePersonnelScope(cityId,input.zoneIds,input.wardIds,input.role);
  if(!input.name.trim()||!/^\S+@\S+\.\S+$/.test(input.email)||!/^\d{10}$/.test(input.phone)||input.password.length<6)throw new Error('Enter a name, valid email, 10-digit phone and password of at least 6 characters.');
  if(input.zoneIds.length>1||input.wardIds.length>1)throw new Error('Choose one Zone and Ward for registration. Additional scopes can be assigned after creation.');
@@ -46,6 +69,16 @@ export async function editPersonnel(cityId:string,user:User,updates:{name?:strin
  }
  if(updates.modules){const enabled=await personnelModules(cityId);if(user.role==='ZONAL_OFFICER'){const scopedZones=updates.zoneIds??user.assignedZoneIds??[],scopedWards=updates.wardIds??user.assignedWardIds??[];validatePersonnelScope(cityId,scopedZones,scopedWards,user.role);if(updates.modules.some(m=>m.canWrite))throw new Error(`${PERSONNEL_ROLES[user.role]||user.role} module access must be view-only.`);updates={...updates,modules:enabled.filter(e=>(ZONAL_OPERATIONAL_MODULE_KEYS as readonly string[]).includes(e.key)).map(e=>({moduleId:e.id,canWrite:false,zoneIds:scopedZones,wardIds:scopedWards}))};}else{for(const m of updates.modules){if(!enabled.some(e=>e.id===m.moduleId))throw new Error('A selected module is not enabled.');const z=m.zoneIds.length?m.zoneIds:updates.zoneIds??user.assignedZoneIds??[],w=m.wardIds.length?m.wardIds:updates.wardIds??user.assignedWardIds??[];validatePersonnelScope(cityId,z,w,user.role);if(['QC','ULB_OFFICER','ZONAL_OFFICER'].includes(user.role)&&(z.some(id=>!updates.zoneIds?.includes(id))||w.some(id=>!updates.wardIds?.includes(id))))throw new Error('Module scopes must stay within the city assignment.');if(['COMMISSIONER','ZONAL_OFFICER'].includes(user.role)&&m.canWrite)throw new Error(`${PERSONNEL_ROLES[user.role]||user.role} module access must be view-only.`);}if(user.role==='ACTION_OFFICER'&&!updates.modules.length)throw new Error('IEC users require at least one module.');}}
  assertCityAdmin(cityId);const result=await writeApi(`/city/users/${encodeURIComponent(user.id)}`,'PATCH',updates);if(updates.password!==undefined&&result.passwordUpdated!==true)throw new Error('The server did not confirm the password reset. Refresh and try again; contact support if this continues.');await matrixStore.refreshPersonnel();return result;
+}
+export async function ensureEmployeeSweepingAccess(cityId:string,user:User,zoneId:string,wardId:string){
+ if(user.cityId!==cityId||user.role!=='EMPLOYEE')throw new Error('Select an employee from this city.');
+ const enabled=await personnelModules(cityId),sweeping=enabled.find(module=>module.key==='SWEEPING');
+ if(!sweeping)throw new Error('Sweeping is not enabled for this city.');
+ const assignments=(user.moduleAssignments||[]).filter(module=>module.id).map(module=>({moduleId:module.id!,canWrite:module.canWrite!==false,zoneIds:[...(module.zoneIds||[])],wardIds:[...(module.wardIds||[])]}));
+ const existing=assignments.find(module=>module.moduleId===sweeping.id);
+ if(existing){existing.canWrite=true;existing.zoneIds=[...new Set([...existing.zoneIds,zoneId])];existing.wardIds=[...new Set([...existing.wardIds,wardId])];}
+ else assignments.push({moduleId:sweeping.id,canWrite:true,zoneIds:[zoneId],wardIds:[wardId]});
+ await editPersonnel(cityId,user,{modules:assignments});
 }
 export function personnelImportRows(cityId:string,rows:string[][]){
  assertCityAdmin(cityId);if(rows.length<2||PERSONNEL_HEADERS.some((h,i)=>rows[0]?.[i]?.trim().toLowerCase()!==h.toLowerCase()))throw new Error('Use the provided personnel import template.');

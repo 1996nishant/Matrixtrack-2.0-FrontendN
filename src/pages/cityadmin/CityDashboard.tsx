@@ -4,7 +4,42 @@ import {AdminOperationsSummary} from './AdminOperationsSummary';
 import {personnelAssignedToWard} from '../../services/personnel';
 import {matrixStore} from '../../services/store';
 import {MODULE_LABELS} from '../../services/presentation';
-import {Building2,Users,Layers,ArrowUpRight,Target,Upload} from 'lucide-react';
+import {Building2,Users,Layers,ArrowUpRight,Target,Upload,Download} from 'lucide-react';
+import {api} from '../../services/api';
+import {assertCityAdmin} from '../../services/citySetup';
+import {cityKml, downloadKml, type BoundaryNode} from '../../services/cityKml';
+
+function ExportKml({city}:{city:City}) {
+  const [busy,setBusy] = React.useState(false);
+  const [message,setMessage] = React.useState('');
+  async function download() {
+    setBusy(true);
+    setMessage('');
+    try {
+      assertCityAdmin(city.id);
+      const [geo] = await Promise.all([
+        api<{nodes:BoundaryNode[]}>('/city/geo/boundaries',{cache:'no-store',headers:{'x-city-id':city.id}}),
+        matrixStore.refreshCollections(['beats']).catch(() => undefined)
+      ]);
+      assertCityAdmin(city.id);
+      const ready = matrixStore.getCollection('beats').status === 'ready';
+      const {kml,count,skipped} = cityKml(city,geo.nodes,ready ? matrixStore.getBeats(city.id) : []);
+      const warning = ready ? '' : ' Beat routes unavailable. Retry to include them.';
+      if (!count) throw new Error('No mapped boundaries or routes available.' + warning);
+      downloadKml(kml,city.name + '-map');
+      setMessage(`${count} features exported. ${skipped} skipped without usable geometry.${warning}`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'KML export failed. Please try again.');
+    } finally { setBusy(false); }
+  }
+  return <>
+    <button type="button" className="workspace-secondary-button" title="Download zones, wards and sweeping beat routes" disabled={busy} onClick={download}>
+      <Download size={16}/>{busy ? 'Preparing KML...' : 'Export KML'}
+    </button>
+    {message && <p role="status" className="w-full text-sm text-slate-700">{message}</p>}
+  </>;
+}
+
 export function CityDashboard({city,zones,wards,beats,users,onNavigate}:{city:City;zones:Zone[];wards:Ward[];beats:Beat[];users:User[];onNavigate:(id:string)=>void}){
  const zs=zones.filter(z=>z.cityId===city.id),ws=wards.filter(w=>w.cityId===city.id),bs=beats.filter(b=>b.cityId===city.id),us=users.filter(u=>u.cityId===city.id&&!u.isDeleted),areas=matrixStore.getData().areas.filter(a=>a.cityId===city.id);
  const ready=(key:'geography'|'users'|'beats'|'registration')=>matrixStore.getCollection(key).status==='ready';
@@ -12,7 +47,7 @@ export function CityDashboard({city,zones,wards,beats,users,onNavigate}:{city:Ci
  const unassigned=bs.filter(b=>!b.assignedDarogaId&&!b.assignedDarogaIds?.length),emptyWards=ws.filter(w=>!areas.some(a=>a.wardId===w.id));
  const scoped=(role:string,w:Ward)=>us.filter(u=>u.role===role&&u.status==='active'&&personnelAssignedToWard(u,w));
  const cards=[{title:'Zones & Wards',value:`${zs.length} / ${ws.length}`,detail:'Maintain the city hierarchy',page:'ca_zones_wards',icon:Building2},{title:'Registered Areas',value:areas.length,detail:'Manage Areas and Sweeping routes',page:'ca_beats',icon:Layers}];
- return <section className="city-admin-dashboard space-y-6"><div className="workspace-panel p-6 lg:p-8 bg-gradient-to-r from-slate-50 to-teal-50"><span className="workspace-eyebrow">CITY ADMINISTRATION | {city.name}</span><h1 className="text-3xl font-bold mt-3">City setup & operations</h1><p className="mt-2 text-slate-600">Maintain geography, register assets, assign field teams and manage inspection targets.</p><div className="flex gap-3 flex-wrap mt-5"><button className="workspace-primary-button" onClick={()=>onNavigate('ca_zones_wards')}>Manage Zones & Wards<ArrowUpRight size={16}/></button><button className="workspace-secondary-button" onClick={()=>onNavigate('ca_targets')}><Target size={16}/>Set inspection targets</button></div></div>
+ return <section className="city-admin-dashboard space-y-6"><div className="workspace-panel p-6 lg:p-8 bg-gradient-to-r from-slate-50 to-teal-50"><span className="workspace-eyebrow">CITY ADMINISTRATION | {city.name}</span><h1 className="text-3xl font-bold mt-3">City setup & operations</h1><p className="mt-2 text-slate-600">Maintain geography, register assets, assign field teams and manage inspection targets.</p><div className="flex gap-3 flex-wrap mt-5"><button className="workspace-primary-button" onClick={()=>onNavigate('ca_zones_wards')}>Manage Zones & Wards<ArrowUpRight size={16}/></button><button className="workspace-secondary-button" onClick={()=>onNavigate('ca_targets')}><Target size={16}/>Set inspection targets</button><ExportKml key={city.id} city={city}/></div></div>
  <div className="grid sm:grid-cols-2 gap-4">{cards.map(c=><button key={c.page} className="workspace-panel p-5 text-left hover:shadow-md transition-shadow" onClick={()=>onNavigate(c.page)}><div className="flex justify-between"><span>{c.title}</span><c.icon size={20}/></div><strong className="block text-3xl my-4">{ready('geography')?c.value:pending('geography')}</strong><p className="text-sm text-slate-500">{c.detail}</p></button>)}</div>
  <AdminOperationsSummary city={city} users={users} onNavigate={onNavigate}/>
     <button className="workspace-panel flex items-center justify-between gap-4 p-5 text-left w-full" onClick={()=>onNavigate('ca_employee_perf')}><span><span className="workspace-eyebrow">EMPLOYEE PERFORMANCE</span><strong className="block text-lg mt-1">Beat allocation & attendance</strong><span className="block text-xs text-slate-500 mt-1">Review assigned meters, the 700m threshold and employee attendance.</span></span><ArrowUpRight size={21}/></button>

@@ -28,12 +28,13 @@ export function employeeReportCount(row:EmployeePerformanceRow):number {
   return row.assignments.reduce((sum,b)=>sum+(b.reports?.length||0),0);
 }
 export function selectEmployeeRows(rows:EmployeePerformanceRow[],filter:EmployeeFilters) {
+  const limit = filter.allocation === 'under300' ? 300 : filter.allocation === 'under350' ? 350 : null;
   const query=filter.query.trim().toLocaleLowerCase();
   const value=(r:EmployeePerformanceRow)=>filter.sort.startsWith('reports')?employeeReportCount(r):filter.sort.startsWith('attendance')?r.attendancePercent:filter.sort.startsWith('beats')?r.beatCount:r.totalMeters;
   return rows.filter(r=>{
     const count=employeeReportCount(r);
     const matchesReports=!filter.reports||(filter.reports==='submitted'?count>0:count===0);
-    return (!query||`${r.name} ${r.employeeId||''}`.toLocaleLowerCase().includes(query))&&(!filter.zone||r.zoneIds.includes(filter.zone))&&(!filter.ward||r.wardIds.includes(filter.ward))&&(!filter.allocation||r.allocation===filter.allocation)&&(!filter.attendance||(filter.attendance==='today_present'?r.todayState==='present':filter.attendance==='gaps'?r.notFoundDays+r.noDataDays+r.reviewDays+r.otherDays>0:filter.attendance==='present'?r.presentDays>0:filter.attendance==='absent'?r.absentDays>0:r.todayState===filter.attendance))&&matchesReports;
+    return (!query||`${r.name} ${r.employeeId||''}`.toLocaleLowerCase().includes(query))&&(!filter.zone||r.zoneIds.includes(filter.zone))&&(!filter.ward||r.wardIds.includes(filter.ward))&&(limit !== null ? r.assignments.some(beat => beat.meters != null && beat.meters < limit) : !filter.allocation || r.allocation === filter.allocation)&&(!filter.attendance||(filter.attendance==='today_present'?r.todayState==='present':filter.attendance==='gaps'?r.notFoundDays+r.noDataDays+r.reviewDays+r.otherDays>0:filter.attendance==='present'?r.presentDays>0:filter.attendance==='absent'?r.absentDays>0:r.todayState===filter.attendance))&&matchesReports;
   }).sort((a,b)=>{
     if(filter.sort==='name')return a.name.localeCompare(b.name,'en',{numeric:true});
     const av=value(a),bv=value(b);

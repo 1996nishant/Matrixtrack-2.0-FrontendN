@@ -38,6 +38,7 @@ const CommissionerWorkspace=lazy(()=>import('./pages/commissioner/CommissionerWo
 const CommissionerHome=lazy(()=>import('./pages/commissioner/CommissionerHome').then(m=>({default:m.CommissionerHome})));
 const UlbDashboard=lazy(()=>import('./pages/ulbofficer/UlbDashboard').then(m=>({default:m.UlbDashboard})));
 const UlbWorkspace=lazy(()=>import('./pages/ulbofficer/UlbWorkspace').then(m=>({default:m.UlbWorkspace})));
+const BeatAreaTypeRequestsPage=lazy(()=>import('./pages/ulbofficer/BeatAreaTypeRequestsPage').then(m=>({default:m.BeatAreaTypeRequestsPage})));
 import { CommissionerToolbar } from './components/layout/CommissionerToolbar';
 const PlantProcessing=lazy(()=>import('./pages/commissioner/PlantProcessing').then(m=>({default:m.PlantProcessing})));
 const UserPerformance=lazy(()=>import('./pages/commissioner/UserPerformance').then(m=>({default:m.UserPerformance})));
@@ -288,6 +289,7 @@ export function Dashboard({ initialPage }: { initialPage?: string } = {}) {
       comm_user_perf: 'User Performance',
       comm_employee_perf: 'Employee Performance',
       comm_inspection_perf: 'Inspection Performance',
+      ulb_exec_summary: 'Reports & Exports',
       comm_exec_summary: 'Reports & Exports',
 
       mod_sweeping: 'Sweeping Beats Master',
@@ -305,7 +307,7 @@ export function Dashboard({ initialPage }: { initialPage?: string } = {}) {
 
   const overviewRole: RoleType = activePageId === 'ca_dashboard' ? 'CITY_ADMIN' : currentRole;
   const navigate = (pageId: string) => {
-    if(currentRole==='ULB_OFFICER'){pageId=({comm_dashboard:'ulb_dashboard',comm_map:'ulb_map',comm_zone_ward:'ulb_zone_ranking',comm_attendance:'ulb_attendance',comm_plant:'prod_plant',comm_user_perf:'ulb_user_perf',comm_employee_perf:'ulb_employee_perf',comm_ward_ranking:'ulb_ward_ranking',comm_inspection_perf:'ulb_inspection_perf',comm_iec_oversight:'ulb_iec_issues',ulb_reports:'ulb_inspection_perf'} as Record<string,string>)[pageId]||pageId;}
+    if(currentRole==='ULB_OFFICER'){pageId=({comm_dashboard:'ulb_dashboard',comm_map:'ulb_map',comm_zone_ward:'ulb_zone_ranking',comm_attendance:'ulb_attendance',comm_plant:'prod_plant',comm_user_perf:'ulb_user_perf',comm_employee_perf:'ulb_employee_perf',comm_ward_ranking:'ulb_ward_ranking',comm_inspection_perf:'ulb_inspection_perf',comm_exec_summary:'ulb_exec_summary',comm_iec_oversight:'ulb_iec_issues',ulb_reports:'ulb_inspection_perf'} as Record<string,string>)[pageId]||pageId;}
     if (currentRole === 'CITY_ADMIN' || activePageId.startsWith('ca_')) {
       pageId = ({ comm_dashboard: 'ca_dashboard', comm_map: 'ca_map', comm_zone_ward: 'ca_zones_wards', comm_attendance: 'ca_attendance', comm_plant: 'prod_plant', comm_user_perf: 'ca_user_perf', comm_employee_perf: 'ca_employee_perf', comm_ward_ranking: 'ca_ward_ranking', comm_inspection_perf: 'ca_inspection_perf', comm_iec_oversight: 'ca_iec_oversight', comm_exec_summary: 'ca_exec_summary' } as Record<string, string>)[pageId] || pageId;
     }
@@ -536,10 +538,11 @@ export function Dashboard({ initialPage }: { initialPage?: string } = {}) {
               onRefresh={() => setStoreRevision(r => r + 1)}
             />
           )}
+          {activePageId === 'ulb_beat_area_types' && <BeatAreaTypeRequestsPage city={effectiveCity} />}
 
 
           {['comm_user_perf','ulb_user_perf','ca_user_perf'].includes(activePageId) && <UserPerformance city={effectiveCity} users={users} zones={zones} wards={wards}/>}
-          {['comm_employee_perf','ulb_employee_perf','ca_employee_perf'].includes(activePageId) && <EmployeePerformance key={effectiveCity.id} city={effectiveCity} onSelectReport={setInspectedReportId} onSelectBeat={(beat) => { setFocusedBeatId(beat.id); setActivePageId(currentRole === 'CITY_ADMIN' ? 'ca_beats' : currentRole === 'ULB_OFFICER' ? 'ulb_map' : 'comm_map'); }} />}
+          {['comm_employee_perf','ulb_employee_perf','ca_employee_perf'].includes(activePageId) && <EmployeePerformance showShortBeatFilters={currentRole === 'CITY_ADMIN'} key={`${activePageId}:${effectiveCity.id}`} city={effectiveCity} showWardBeats={activePageId==='ulb_employee_perf'} onSelectReport={setInspectedReportId} onSelectBeat={(beat) => { setFocusedBeatId(beat.id); setActivePageId(currentRole === 'CITY_ADMIN' ? 'ca_beats' : currentRole === 'ULB_OFFICER' ? 'ulb_map' : 'comm_map'); }} />}
 
           {activePageId==='ulb_dashboard'&&<UlbDashboard onInspectZone={(zone,ward='',module='all',status='all')=>{setReportIntent(inspectionDrillFilters(zone,ward,module,status));navigate('ulb_inspection_perf');}} city={effectiveCity} zones={zones} wards={wards} currentUser={currentUser} onNavigate={navigate} onSelectReport={setInspectedReportId} noticeRequest={noticeRequest} onNoticeCount={setNoticeCount} onNoticeHandled={()=>setNoticeRequest(0)}/>}
           {/* ================= COMMISSIONER PAGES ================= */}
@@ -563,7 +566,7 @@ export function Dashboard({ initialPage }: { initialPage?: string } = {}) {
             />
           )}
 
-          {['comm_exec_summary','ca_exec_summary'].includes(activePageId) && <ReportsExports city={effectiveCity} zones={zones} wards={wards} reports={reports} />}
+          {['comm_exec_summary','ca_exec_summary','ulb_exec_summary'].includes(activePageId) && <ReportsExports city={effectiveCity} zones={zones} wards={wards} reports={reports} />}
 
           {/* ================= OPERATIONAL MODULES ================= */}
           {activePageId.startsWith('mod_') && (

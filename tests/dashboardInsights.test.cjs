@@ -100,7 +100,7 @@ test('cleanliness insights and the module AI strip render from the same register
  const summary=renderToStaticMarkup(React.createElement(CleanedSummary,{data,loading:false}));
  assert.match(summary,/data-metric="summary-cleaned">1</);assert.match(summary,/data-metric="summary-not-cleaned">0</);assert.match(summary,/50% clean/);
  const card=renderToStaticMarkup(React.createElement(ModuleDelivery,{modules:['sweeping'],pulse:{pending:0,errors:{}},data,loading:false,zone:'',ward:'',onInspect:()=>{}}));
- assert.match(card,/data-module-ai="sweeping"/);assert.match(card,/data-metric="pending-locations">1</);assert.match(card,/Beat 1/);assert.doesNotMatch(card,/inspection-card-details/);
+ assert.match(card,/data-module-ai="sweeping"/);assert.match(card,/data-metric="not-inspected"><button[^>]*>1</);assert.match(card,/Open Sweeping locations not yet inspected/);assert.doesNotMatch(card,/inspection-card-details/);
 });
 
 
@@ -129,10 +129,10 @@ test('switching modules with equal counts opens the current ward and zone scope'
  const openRow=tree=>nodes(nodes(tree).find(n=>n.props?.className==='cz-list')).find(n=>n.type==='button').props.onClick();
  try{
   let tree=render();filter(tree,'sweeping');tree=render();filter(tree,'toilets');tree=render();openRow(tree);
-  assert.deepEqual(opened.body.props.scope,{ward:'w1',module:'toilets'});
+  assert.deepEqual(opened.body.props.initial,{ward:'w1',module:'toilets'});
   nodes(tree).find(n=>n.type==='button'&&n.props.children==='Zones').props.onClick();tree=render();filter(tree,'sweeping');tree=render();filter(tree,'toilets');tree=render();openRow(tree);
-  assert.deepEqual(opened.body.props.scope,{zone:'z1',module:'toilets'});
-  filter(tree,'');tree=render();openRow(tree);assert.deepEqual(opened.body.props.scope,{zone:'z1'});
+  assert.deepEqual(opened.body.props.initial,{zone:'z1',module:'toilets'});
+  filter(tree,'');tree=render();openRow(tree);assert.deepEqual(opened.body.props.initial,{zone:'z1'});
  }finally{React.useState=original.useState;React.useMemo=original.useMemo;panel.usePanel=original.usePanel;}
 });
 

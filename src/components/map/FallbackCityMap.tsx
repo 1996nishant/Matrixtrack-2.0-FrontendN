@@ -1,7 +1,7 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import type * as Leaflet from 'leaflet';
 import {Crosshair,Expand,MapPin} from 'lucide-react';
-import {boundaryAppearance,boundaryCentroid,boundaryColor,boundarySpotlightMask,geometryPoints,shortBoundaryLabel,spotlightMaskOpacity,UNCOVERED_ROAD_COLOR,type BoundaryShadeMode,type MapAsset,type UncoveredRoad} from '../../services/operationsMap';
+import {boundaryAppearance,boundaryCentroid,boundaryColor,boundaryHoverLabel,boundarySpotlightMask,geometryPoints,shortBoundaryLabel,spotlightMaskOpacity,UNCOVERED_ROAD_COLOR,type BoundaryShadeMode,type MapAsset,type UncoveredRoad} from '../../services/operationsMap';
 import {initialMapFocusPoints,mapEntries,type MapBoundary} from '../../services/googleMapRenderer';
 import {beatDetails,beatHoverDetails} from '../../services/beatMap';
 import {statusTone} from '../../services/presentation';
@@ -53,7 +53,7 @@ export function FallbackCityMap({assets,selected,onSelect,compact,boundaries,foc
       const baseStyle=(hovered:boolean)=>{const app=boundaryAppearance({color,level:boundary.level,derived:boundary.derived,active,hovered,hasWards,shadeMode:boundaryShadeMode,spotlight:spotlightBoundary});return {color:app.strokeColor,fillColor:app.fillColor,weight:app.strokeWeight,opacity:app.strokeOpacity,fillOpacity:app.fillOpacity,dashArray:boundary.derived&&!active?'8 8':undefined};};
       if(spotlightBoundary)L.geoJSON(boundary.geometry,{interactive:false,style:{color:'#ffffff',weight:7,opacity:0.85,fillOpacity:0}}).addTo(layers);
       const layer=L.geoJSON(boundary.geometry,{style:()=>baseStyle(false)}).addTo(layers);
-      layer.bindTooltip(boundary.name,{sticky:true});
+      layer.bindTooltip(boundaryHoverLabel(boundary),{sticky:true});
       layer.on('mouseover',()=>{layer.setStyle(baseStyle(true));});
       layer.on('mouseout',()=>{layer.setStyle(baseStyle(false));});
       layer.on('click',()=>boundaryPick.current?.(boundary));

@@ -10,6 +10,7 @@ import {
   Users,
   ShieldCheck,
   Map,
+  Route,
   FileText,
   AlertCircle,
   Layers,
@@ -188,7 +189,8 @@ export function getNavGroups(currentRole: RoleType, pendingRequestCount = 0, ope
           {
             groupTitle: 'IEC CLEANLINESS WORKFLOW',
             items: [
-              { id: 'ulb_iec_issues', label: 'IEC Cleanliness Issues', icon: ShieldCheck, badge: openIssuesCount }
+              { id: 'ulb_iec_issues', label: 'IEC Cleanliness Issues', icon: ShieldCheck, badge: openIssuesCount },
+              { id: 'ulb_beat_area_types', label: 'Beat Area Type Requests', icon: Route }
             ]
           },
           {
@@ -196,8 +198,9 @@ export function getNavGroups(currentRole: RoleType, pendingRequestCount = 0, ope
             items: [
               { id: 'ulb_attendance', label: 'Attendance', icon: CalendarCheck },
               {id:'ulb_user_perf',label:'User Performance',icon:Users},
-              {id:'ulb_employee_perf',label:'Employee Performance',icon:Users},
+              { id: 'ulb_employee_perf', label: 'Employee Performance', icon: Users },
               { id: 'ulb_inspection_perf', label: 'Inspection Performance', icon: BarChart3 },
+              { id: 'ulb_exec_summary', label: 'Reports & Exports', icon: FileText },
               { id: 'ulb_ward_ranking', label: 'Ward Ranking', icon: Award },
               {id:'prod_plant',label:'Plant & Processing',icon:Factory}
             ]

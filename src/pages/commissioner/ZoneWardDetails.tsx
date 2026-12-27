@@ -122,6 +122,12 @@ export function ZoneWardDetails(props: ZoneWardDetailsProps) {
       </div>}
       {!current && <section ref={board} className="zr-panel zr-ranking-board" aria-label="Zone leaderboard">
         <div className="zr-section-heading"><div><span className="zr-eyebrow">ZONE LEADERBOARD</span><h2>Zone Ranking</h2><p>{assessedCount} of {totalCount} selected wards assessed{provisionalComparison?' - Available-score comparison is provisional':''}</p></div><span className="zr-chip">{rankings.length} zones</span></div>
+        <div className="wr-filters">
+          <input type="search" aria-label="Search zones or wards" placeholder="Search zones or wards" value={search} onChange={event=>setSearch(event.target.value)} />
+          <select aria-label="Zone assessment status" value={filter} onChange={event=>setFilter(event.target.value)}>
+            <option value="all">All zones</option><option value="ranked">Assessed</option><option value="incomplete">Incomplete assessment</option>
+          </select>
+        </div>
         {ranked.some(item => item.score !== null) && <div className="zr-charts">
           <div className="zr-compare" aria-label="Zone score chart"><header><div><b>Zone scores</b><span>Average ward score per zone, out of 100 · click a zone to see its wards</span></div></header>
             <BarChart max={barMax} reference={overallAverage} referenceLabel="Average of all assessed wards" onSelect={chooseZone} rows={ranked.map(item => ({ id: item.zone.id, label: item.zone.name, value: item.score, rank: availableRanks.get(item.zone.id), note: `${item.assessed}/${item.total} wards assessed`, color: highlights.attention.some(zone => zone.zone.id === item.zone.id) ? 'var(--rk-red)' : highlights.best.some(zone => zone.zone.id === item.zone.id) ? 'var(--rk-green)' : 'var(--rk-accent)' }))} /></div>
