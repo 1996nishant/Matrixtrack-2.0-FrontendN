@@ -10,6 +10,7 @@ import {
   Users,
   ShieldCheck,
   Map,
+  Route,
   FileText,
   AlertCircle,
   Layers,
@@ -188,7 +189,8 @@ export function getNavGroups(currentRole: RoleType, pendingRequestCount = 0, ope
           {
             groupTitle: 'IEC CLEANLINESS WORKFLOW',
             items: [
-              { id: 'ulb_iec_issues', label: 'IEC Cleanliness Issues', icon: ShieldCheck, badge: openIssuesCount }
+              { id: 'ulb_iec_issues', label: 'IEC Cleanliness Issues', icon: ShieldCheck, badge: openIssuesCount },
+              { id: 'ulb_beat_area_types', label: 'Beat Area Type Requests', icon: Route }
             ]
           },
           {

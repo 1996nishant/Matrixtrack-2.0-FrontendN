@@ -21,7 +21,7 @@ import {
   OperationalModuleId
 } from './types';
 import { matrixStore } from './services/store';
-import { api,getToken } from './services/api';
+import { api,clearToken,getToken } from './services/api';
 import {preloadCityAdminPage} from './services/cityAdminPagePreload';
 import {preloadUlbPage} from './services/ulbPagePreload';
 const LivePlantWorkspace=lazy(()=>import('./pages/products/LiveProducts').then(m=>({default:m.LivePlantWorkspace})));
@@ -30,7 +30,6 @@ const CommissionerCleanliness=lazy(()=>import('./pages/products/LiveProducts').t
 
 // Layout & Common Components
 import { Header } from './components/layout/Header';
-import { LoginPage } from './components/layout/LoginPage';
 import { DataLoadingBar, PageLoadingSkeleton } from './components/layout/DataLoadingBar';
 import { pageDatasets } from './services/workspace';
 const RoleDashboard=lazy(()=>import('./pages/RoleDashboard').then(m=>({default:m.RoleDashboard})));
@@ -39,6 +38,7 @@ const CommissionerWorkspace=lazy(()=>import('./pages/commissioner/CommissionerWo
 const CommissionerHome=lazy(()=>import('./pages/commissioner/CommissionerHome').then(m=>({default:m.CommissionerHome})));
 const UlbDashboard=lazy(()=>import('./pages/ulbofficer/UlbDashboard').then(m=>({default:m.UlbDashboard})));
 const UlbWorkspace=lazy(()=>import('./pages/ulbofficer/UlbWorkspace').then(m=>({default:m.UlbWorkspace})));
+const BeatAreaTypeRequestsPage=lazy(()=>import('./pages/ulbofficer/BeatAreaTypeRequestsPage').then(m=>({default:m.BeatAreaTypeRequestsPage})));
 import { CommissionerToolbar } from './components/layout/CommissionerToolbar';
 const PlantProcessing=lazy(()=>import('./pages/commissioner/PlantProcessing').then(m=>({default:m.PlantProcessing})));
 const UserPerformance=lazy(()=>import('./pages/commissioner/UserPerformance').then(m=>({default:m.UserPerformance})));
@@ -97,31 +97,20 @@ const ModuleWorkspace=lazy(()=>import('./pages/modules/ModuleWorkspace').then(m=
 
 export default function App() {
   const [, update] = useState(0);
-  const [identifier, setIdentifier] = useState('');
-  const [password, setPassword] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [loginError, setLoginError] = useState('');
-  const [restoring, setRestoring] = useState(Boolean(getToken()));
+  // After /login the store is already signed in and loaded: don't fetch the session twice.
+  const [restoring, setRestoring] = useState(Boolean(getToken()) && !matrixStore.currentUser);
   useEffect(() => {
     const unsubscribe = matrixStore.subscribe(() => update(r => r + 1));
-    const expired = () => { matrixStore.logout(); setLoginError('Session expired. Please sign in again.'); };
+    const expired = () => { matrixStore.logout(); window.location.replace('/login?ended=1'); };
     window.addEventListener('matrixtrack:session-expired', expired);
-    if (getToken()) matrixStore.initialize().catch(error => setLoginError(error.message)).finally(() => setRestoring(false));
+    if (getToken() && !matrixStore.currentUser) matrixStore.initialize().catch(() => window.location.replace('/login')).finally(() => setRestoring(false));
     return () => { unsubscribe(); window.removeEventListener('matrixtrack:session-expired', expired); };
   }, []);
   useEffect(()=>{if(matrixStore.currentUser?.role==='ULB_OFFICER')preloadUlbPage('ulb_dashboard');else if(matrixStore.currentUser?.role==='CITY_ADMIN')preloadCityAdminPage('ca_dashboard');},[matrixStore.currentUser?.role]);
-  const login = async (event: React.FormEvent) => {
-    event.preventDefault(); if (submitting) return; setSubmitting(true); setLoginError('');
-    try { await matrixStore.login(identifier.trim(), password, String(new FormData(event.currentTarget as HTMLFormElement).get('newPassword') || '') || undefined); setPassword(''); }
-    catch (error) { setLoginError(error instanceof Error ? error.message : 'Sign in failed.'); }
-    finally { setSubmitting(false); }
-  };
   if (restoring) return <div className="min-h-screen grid place-items-center bg-slate-50">Restoring your MatrixTrack session…</div>;
-  if (!matrixStore.currentUser) return (
-    <LoginPage identifier={identifier} password={password} submitting={submitting} error={loginError}
-      onIdentifierChange={value => { setIdentifier(value); setLoginError(''); }}
-      onPasswordChange={value => { setPassword(value); setLoginError(''); }} onSubmit={login} />
-  );
+  // Sign in lives at /login (one page for every account).
+  // No session in this tab: drop the stale mt_portal hint (it outlives sessionStorage), so "/" serves the public landing page again.
+  if (!matrixStore.currentUser) { clearToken(); window.location.replace(window.location.pathname === '/' ? '/' : '/login'); return null; }
   if (matrixStore.loading && !matrixStore.getData().lastUpdated) return <div className="min-h-screen grid place-items-center">Loading municipal data…</div>;
   if (!matrixStore.getCities().length || matrixStore.error) return (
     <main className="p-8 space-y-4"><h1 className="text-xl font-bold">MatrixTrack Command Center</h1><p role="alert">{matrixStore.error || 'No cities are available to this account.'}</p><button className="mr-4 underline" onClick={() => matrixStore.refresh()}>Retry</button><button className="underline" onClick={() => matrixStore.logout()}>Sign out</button></main>
@@ -166,6 +155,8 @@ export function Dashboard({ initialPage }: { initialPage?: string } = {}) {
   const [isSidebarMobileOpen, setIsSidebarMobileOpen] = useState(false);
   const [noticeRequest,setNoticeRequest]=useState(0),[noticeCount,setNoticeCount]=useState(0);
   const [reportIntent,setReportIntent]=useState(inspectionDrillFilters());
+  const [focusedBeatId, setFocusedBeatId] = useState('');
+  useEffect(() => { setFocusedBeatId(''); }, [currentCityId]);
   useEffect(() => {
     document.querySelector('main')?.scrollTo({ top: 0, behavior: 'instant' });
   }, [activePageId,currentCityId]);
@@ -176,8 +167,8 @@ export function Dashboard({ initialPage }: { initialPage?: string } = {}) {
   }, [activePageId, matrixStore.loadRevision,needsCitySelection]);
   // These pages own their loading/error states and can start their API reads
   // while the shared geography/personnel directories are still loading.
-  const independentUlbPage=currentRole==='ULB_OFFICER'&&['ulb_dashboard','ulb_map','ulb_attendance','ulb_user_perf','ulb_employee_perf','ulb_ward_ranking','ulb_zone_ranking','prod_plant'].includes(activePageId);
-  const independentCityAdminPage=currentRole==='CITY_ADMIN'&&['ca_dashboard','ca_map','ca_targets','ca_attendance','ca_user_perf','ca_employee_perf','ca_ward_ranking','ca_iec_oversight','prod_plant'].includes(activePageId);
+  const independentUlbPage=currentRole==='ULB_OFFICER'&&['ulb_dashboard','ulb_map','ulb_attendance','ulb_user_perf','ulb_ward_ranking','ulb_zone_ranking','prod_plant'].includes(activePageId);
+  const independentCityAdminPage=currentRole==='CITY_ADMIN'&&['ca_dashboard','ca_map','ca_targets','ca_attendance','ca_user_perf','ca_ward_ranking','ca_iec_oversight','prod_plant'].includes(activePageId);
   const independentSuperPage=currentRole==='HMS_SUPER_ADMIN'&&['sa_dashboard','sa_users','sa_city_admins','sa_audit_logs','ca_dashboard'].includes(activePageId);
   const pageLoading = !independentSuperPage&&!independentUlbPage&&!independentCityAdminPage&&pageDatasets(activePageId,currentRole).some(key => {
     const state = matrixStore.getCollection(key);
@@ -296,6 +287,7 @@ export function Dashboard({ initialPage }: { initialPage?: string } = {}) {
       comm_attendance: 'Attendance',
       comm_plant: 'Plant & Processing',
       comm_user_perf: 'User Performance',
+      comm_employee_perf: 'Employee Performance',
       comm_inspection_perf: 'Inspection Performance',
       ulb_exec_summary: 'Reports & Exports',
       comm_exec_summary: 'Reports & Exports',
@@ -315,9 +307,9 @@ export function Dashboard({ initialPage }: { initialPage?: string } = {}) {
 
   const overviewRole: RoleType = activePageId === 'ca_dashboard' ? 'CITY_ADMIN' : currentRole;
   const navigate = (pageId: string) => {
-    if(currentRole==='ULB_OFFICER'){pageId=({comm_dashboard:'ulb_dashboard',comm_map:'ulb_map',comm_zone_ward:'ulb_zone_ranking',comm_attendance:'ulb_attendance',comm_plant:'prod_plant',comm_user_perf:'ulb_user_perf',comm_ward_ranking:'ulb_ward_ranking',comm_inspection_perf:'ulb_inspection_perf',comm_exec_summary:'ulb_exec_summary',comm_iec_oversight:'ulb_iec_issues',ulb_reports:'ulb_inspection_perf'} as Record<string,string>)[pageId]||pageId;}
+    if(currentRole==='ULB_OFFICER'){pageId=({comm_dashboard:'ulb_dashboard',comm_map:'ulb_map',comm_zone_ward:'ulb_zone_ranking',comm_attendance:'ulb_attendance',comm_plant:'prod_plant',comm_user_perf:'ulb_user_perf',comm_employee_perf:'ulb_employee_perf',comm_ward_ranking:'ulb_ward_ranking',comm_inspection_perf:'ulb_inspection_perf',comm_exec_summary:'ulb_exec_summary',comm_iec_oversight:'ulb_iec_issues',ulb_reports:'ulb_inspection_perf'} as Record<string,string>)[pageId]||pageId;}
     if (currentRole === 'CITY_ADMIN' || activePageId.startsWith('ca_')) {
-      pageId = ({ comm_dashboard: 'ca_dashboard', comm_map: 'ca_map', comm_zone_ward: 'ca_zones_wards', comm_attendance: 'ca_attendance', comm_plant: 'prod_plant', comm_user_perf: 'ca_user_perf', comm_ward_ranking: 'ca_ward_ranking', comm_inspection_perf: 'ca_inspection_perf', comm_iec_oversight: 'ca_iec_oversight', comm_exec_summary: 'ca_exec_summary' } as Record<string, string>)[pageId] || pageId;
+      pageId = ({ comm_dashboard: 'ca_dashboard', comm_map: 'ca_map', comm_zone_ward: 'ca_zones_wards', comm_attendance: 'ca_attendance', comm_plant: 'prod_plant', comm_user_perf: 'ca_user_perf', comm_employee_perf: 'ca_employee_perf', comm_ward_ranking: 'ca_ward_ranking', comm_inspection_perf: 'ca_inspection_perf', comm_iec_oversight: 'ca_iec_oversight', comm_exec_summary: 'ca_exec_summary' } as Record<string, string>)[pageId] || pageId;
     }
     if (canAccessPage(currentUser.role as RoleType, pageId, effectiveCity)) setActivePageId(pageId);
   };
@@ -466,6 +458,8 @@ export function Dashboard({ initialPage }: { initialPage?: string } = {}) {
               selectedCityName={effectiveCity.name}
               cityId={effectiveCity.id}
               currentUser={currentUser}
+              initialBeatId={focusedBeatId}
+              onConsumeInitialBeat={() => setFocusedBeatId('')}
             />
           )}
 
@@ -494,6 +488,8 @@ export function Dashboard({ initialPage }: { initialPage?: string } = {}) {
                 title: `Bulk Import Sweeping Beats - ${effectiveCity.name}`
               })}
               onRefresh={() => setStoreRevision(r => r + 1)}
+              initialBeatId={focusedBeatId}
+              onConsumeInitialBeat={() => setFocusedBeatId('')}
             />
           )}
 
@@ -542,13 +538,11 @@ export function Dashboard({ initialPage }: { initialPage?: string } = {}) {
               onRefresh={() => setStoreRevision(r => r + 1)}
             />
           )}
+          {activePageId === 'ulb_beat_area_types' && <BeatAreaTypeRequestsPage city={effectiveCity} />}
 
 
           {['comm_user_perf','ulb_user_perf','ca_user_perf'].includes(activePageId) && <UserPerformance city={effectiveCity} users={users} zones={zones} wards={wards}/>}
-          {['ca_employee_perf','comm_employee_perf','ulb_employee_perf'].includes(activePageId) && (
-            <EmployeePerformance showShortBeatFilters={currentRole === 'CITY_ADMIN'} key={effectiveCity.id} city={effectiveCity} onSelectReport={setInspectedReportId}
-              onSelectBeat={() => setActivePageId(currentRole === 'CITY_ADMIN' ? 'ca_map' : currentRole === 'ULB_OFFICER' ? 'ulb_map' : 'comm_map')} />
-          )}
+          {['comm_employee_perf','ulb_employee_perf','ca_employee_perf'].includes(activePageId) && <EmployeePerformance showShortBeatFilters={currentRole === 'CITY_ADMIN'} key={`${activePageId}:${effectiveCity.id}`} city={effectiveCity} showWardBeats={activePageId==='ulb_employee_perf'} onSelectReport={setInspectedReportId} onSelectBeat={(beat) => { setFocusedBeatId(beat.id); setActivePageId(currentRole === 'CITY_ADMIN' ? 'ca_beats' : currentRole === 'ULB_OFFICER' ? 'ulb_map' : 'comm_map'); }} />}
 
           {activePageId==='ulb_dashboard'&&<UlbDashboard onInspectZone={(zone,ward='',module='all',status='all')=>{setReportIntent(inspectionDrillFilters(zone,ward,module,status));navigate('ulb_inspection_perf');}} city={effectiveCity} zones={zones} wards={wards} currentUser={currentUser} onNavigate={navigate} onSelectReport={setInspectedReportId} noticeRequest={noticeRequest} onNoticeCount={setNoticeCount} onNoticeHandled={()=>setNoticeRequest(0)}/>}
           {/* ================= COMMISSIONER PAGES ================= */}

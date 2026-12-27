@@ -121,10 +121,10 @@ test('ULB sweeping counts submitted beat/day reports instead of point rows or Dr
  const {ModuleDelivery}=require('../src/pages/commissioner/ModuleDelivery.tsx');
  const props={modules:['sweeping'],pulse:{official:null},data:sample,loading:false,zone:'z1',ward:'w1',onInspect:()=>{}};
  const ulb=renderToStaticMarkup(React.createElement(ModuleDelivery,{...props,beatReports:true}));
- assert.match(ulb,/Total beat reports<\/dt><dd data-metric="inspections">5<\/dd>/);
- assert.match(ulb,/point photos are not separate reports/);
+ assert.match(ulb,/Inspections completed<\/dt><dd data-metric="achieved"><button[^>]*>5<\/button>/);
+ assert.equal(sample.visits.filter(v=>v.wardId==="w1"&&v.module==="sweeping").length,15);
  const commissioner=renderToStaticMarkup(React.createElement(ModuleDelivery,props));
- assert.match(commissioner,/Total inspection records<\/dt><dd data-metric="inspections">15<\/dd>/);
+ assert.match(commissioner,/Inspections completed<\/dt><dd data-metric="achieved"><button[^>]*>14<\/button>/);
 });
 
 test('top, zone and module report progress reconcile while scoring credit remains separate',()=>{

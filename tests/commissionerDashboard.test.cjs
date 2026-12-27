@@ -109,10 +109,11 @@ test('Commissioner 6-zone/15-ward shortcut reconciles configured targets, groupe
   assert.match(html,/6 zones selected/);assert.match(html,/15 wards selected/);assert.doesNotMatch(html,/>Ward 99<|>Ward 100<|>Zone 7</);
   assert.doesNotMatch(html,/data-target-progress=/);
   const panel=targetPanel(h);assert.match(panel,/data-target-progress="target">135</);assert.match(panel,/data-target-progress="received">30</);assert.match(panel,/data-target-progress="remaining">105</);
-  assert.match(html,/data-metric="overview-inspections">30</);assert.match(html,/data-team-progress="SUPERVISOR">22.2%/);
-  assert.match(html,/data-team-progress="QC">86.7%/);assert.match(html,/data-team-progress="ACTION_OFFICER">50%/);
+  assert.match(html,/data-metric="overview-inspections">30</);assert.match(html,/data-target-state="configured">22.2%/);
+  const progress=require('../src/services/ulbTeamProgress.ts').ulbTeamProgress(find(tree,n=>n.type===ModuleDelivery).props.data);
+  assert.equal(progress.si.percent.toFixed(1),'86.7');assert.equal(progress.iec.percent,50);
   assert.doesNotMatch(html,/avg\. score|Daroga scoring credit:|99%/);
-  assert.match(html,/Total beat reports/);assert.match(html,/20% configured/);assert.match(html,/Ward performance/);
+  assert.match(html,/data-module="sweeping"[^]*?data-metric="achieved"><button[^>]*>16<\/button>/);assert.match(html,/20% configured/);assert.match(html,/Ward performance/);
  }finally{h.close();}
 });
 
@@ -125,10 +126,10 @@ test('module selection, period target and report drill retain the same selected 
   tree=h.render(CommissionerHome,{...props,onInspect:(...args)=>drills.push(args)});let html=renderToStaticMarkup(tree);
   const panel=targetPanel(h,CommissionerHome,{...props,onInspect:(...args)=>drills.push(args)});assert.match(panel,/data-target-progress="target">90</);assert.match(panel,/data-target-progress="received">16</);assert.match(panel,/data-target-progress="remaining">74</);
   tree=h.render(CommissionerHome,{...props,onInspect:(...args)=>drills.push(args)});
-  assert.match(html,/data-team-progress="SUPERVISOR">17.8%/);assert.doesNotMatch(html,/data-module="toilets"/);
+  assert.match(html,/data-target-state="configured">17.8%/);assert.doesNotMatch(html,/data-module="toilets"/);
   // Cards open a detail panel; its primary action keeps the original drill.
   find(tree,n=>n.props?.className==='target-kpi'&&find(n,c=>c.props?.['data-metric']==='overview-inspections')).props.onClick();
-  tree=h.render(CommissionerHome,{...props,onInspect:(...args)=>drills.push(args)});find(panelBody(tree),n=>n.type===PanelActions).props.actions[0].onClick();
+  tree=h.render(CommissionerHome,{...props,onInspect:(...args)=>drills.push(args)});find(panelBody(tree).props.children({}),n=>n.type===PanelActions).props.actions[0].onClick();
   const preset=wardFocusPreset('c',zones,wards);assert.deepEqual(drills[0],[['sweeping'],'inspections_completed',preset.zoneIds,preset.wardIds]);
   const filters=inspectionDrillFilters(drills[0][2],drills[0][3],drills[0][0],drills[0][1]);
   assert.deepEqual(filters.moduleIds,['sweeping']);assert.equal(filters.moduleId,'all');assert.equal(filters.status,'inspections_completed');
@@ -166,11 +167,11 @@ test('an incomplete module cannot become a zero score and does not block another
   coverageHook.useInspectionCoverage=()=>({loading:false,data:{...data,visits:[...data.visits,{...data.visits[0],id:'missing-day',submittedAt:undefined}]}});
   let tree=h.render();find(tree,n=>n.type===MultiSelectDropdown&&n.props.label==='Zones').props.quickSelection.onSelect();
   tree=h.render();let html=renderToStaticMarkup(tree);
-  assert.match(html,/data-metric="overview-inspections">N\/A</);assert.match(html,/data-team-progress="SUPERVISOR">N\/A</);
+  assert.match(html,/data-metric="overview-inspections">N\/A</);assert.match(html,/data-target-state="unavailable">N\/A</);
   find(tree,n=>n.type===MultiSelectDropdown&&n.props.label==='Modules').props.onChange(['toilets']);
   tree=h.render();html=renderToStaticMarkup(tree);
   const panel=targetPanel(h);assert.match(panel,/data-target-progress="target">45</);assert.match(panel,/data-target-progress="received">14</);
-  assert.match(html,/data-team-progress="SUPERVISOR">31.1%/);
+  assert.match(html,/data-target-state="configured">31.1%/);
  }finally{h.close();}
 });
 
@@ -256,7 +257,7 @@ test('Commissioner and ULB show 100% inspection baseline before configured targe
    const ulb=component===UlbDashboard,targets=()=>ulb?html:targetPanel(h,component,values);
    let shown=targets();assert.match(shown,/data-target-progress="full-target">675</);
    assert.ok(shown.indexOf('data-target-progress="full-target"')<shown.indexOf('data-target-progress="target"'));
-   assert.match(html,/class="zone-overview-full-target"[^>]*><span>Total inspections required<small>At 100% target<\/small><\/span>/);
+   assert.match(html,/At 100%: <b data-zone-full-target=/);
    assert.match(html,/data-zone-full-target="z1">180</);assert.match(html,/data-zone-full-target="z2">135</);
    find(tree,n=>n.type===MultiSelectDropdown&&n.props.label==='Modules').props.onChange(['toilets']);
    tree=h.render(component,values);html=renderToStaticMarkup(tree);
@@ -279,7 +280,16 @@ test('Commissioner and ULB module coverage opens a page in the selected scope an
    let tree=h.render(component,values);
    find(tree,n=>n.type===MultiSelectDropdown&&n.props.label==='Zones').props.quickSelection.onSelect();
    tree=h.render(component,values);find(tree,n=>n.type===ModuleDelivery).props.onCoverage({module:'sweeping'});
-   tree=h.render(component,values);assert.equal(tree.type,CoveragePage);assert.deepEqual(tree.props.scope,{module:'sweeping'});
+   tree=h.render(component,values);
+  if(component===CommissionerHome){
+    const body=panelBody(tree);
+    assert.deepEqual(body.props.initial,{module:'sweeping'});
+    assert.ok(body.props.data.visits.every(v=>!['extra','outside'].includes(v.wardId)));
+    assert.match(renderToStaticMarkup(tree),/Sweeping coverage/);
+    assert.equal(typeof body.props.onOpen,'function');
+    continue;
+  }
+  assert.equal(tree.type,CoveragePage);assert.deepEqual(tree.props.scope,{module:'sweeping'});
    assert.ok(tree.props.data.visits.every(v=>!['extra','outside'].includes(v.wardId)));
    const html=renderToStaticMarkup(tree);assert.match(html,/Sweeping coverage/);assert.match(html,/Back to dashboard/);assert.doesNotMatch(html,/>Draft</);
    tree.props.onBack();tree=h.render(component,values);assert.ok(find(tree,n=>n.type===ModuleDelivery));

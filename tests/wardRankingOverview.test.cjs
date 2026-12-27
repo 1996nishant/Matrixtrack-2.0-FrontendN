@@ -3,6 +3,11 @@ for(const ext of ['.ts','.tsx'])require.extensions[ext]=(module,file)=>module._c
 global.sessionStorage={getItem:()=>null};global.window=new EventTarget();
 const React=require('react'),{renderToStaticMarkup}=require('react-dom/server');
 const {wardRankingOverview}=require('../src/services/wardRankingOverview.ts');
+// The optional ULB-only coverage hook is outside this ranking render harness.
+require('../src/services/useInspectionCoverage.ts').useInspectionCoverage=(_city,_from,_to,_rev,enabled)=>{
+ assert.equal(enabled,false);
+ return {loading:false,data:null};
+};
 const {WardRankingInsights}=require('../src/pages/commissioner/WardRankingInsights.tsx');
 const {matrixStore}=require('../src/services/store.ts');
 const component=(score,maxScore,applicable=true)=>({score,maxScore,applicable});
