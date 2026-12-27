@@ -22,7 +22,7 @@ export function pageDatasets(pageId: string, role?: string): Dataset[] {
   if (['ca_map','ca_iec_oversight'].includes(pageId)) return ['geography'];
   if (pageId === 'ca_user_perf') return ['geography','users'];
   if (['ca_inspections','ca_daily_reports','ca_attention','ca_inspection_perf'].includes(pageId)) return ['geography','reports'];
-  if(['ca_exec_summary','comm_exec_summary'].includes(pageId))return ['geography'];
+  if(['ca_exec_summary','comm_exec_summary','ulb_exec_summary'].includes(pageId))return ['geography'];
   if(pageId==='ulb_dashboard')return ['geography'];
   // These pages load the complete, date-scoped inspection register themselves.
   // Loading the legacy first report page here duplicates requests for every module.

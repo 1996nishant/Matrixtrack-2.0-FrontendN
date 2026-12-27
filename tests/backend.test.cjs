@@ -15,6 +15,21 @@ const { matrixStore } = require('../src/services/store.ts');
 const { mapReport, mapCity } = require('../src/services/adapters.ts');
 const profile = { id: 'user-a', role: 'CITY_ADMIN', name: 'Test Administrator', email: 'admin@example.test', cityId: 'city-a' };
 
+test('ULB report rows carry Daroga alert/reminder counts and merged same-day beats add their counts',()=>{
+ const report=mapReport({id:'r1',darogaAlertsSent:2,darogaRemindersSent:3},'sweeping','city-a',[]);
+ assert.equal(report.darogaAlertsSent,2);assert.equal(report.darogaRemindersSent,3);
+ const oldBackend=mapReport({id:'old'},'sweeping','city-a',[]);
+ assert.equal(oldBackend.darogaAlertsSent,undefined);assert.equal(oldBackend.darogaRemindersSent,undefined);
+ const {mergeBeatReport}=require('../src/services/ulbReportRegister.ts');
+ const base={module:'sweeping',assetId:'beat-1',zoneId:'zone-1',wardId:'ward-1',status:'REJECTED'};
+ const merged=mergeBeatReport([
+  {...base,id:'sweeping:r1',submittedAt:'2026-12-20T01:00:00Z',raw:{id:'r1',darogaAlertsSent:1,darogaRemindersSent:2}},
+  {...base,id:'sweeping:r2',submittedAt:'2026-12-20T02:00:00Z',raw:{id:'r2',darogaAlertsSent:2,darogaRemindersSent:1}},
+ ]);
+ assert.equal(merged.darogaAlertsSent,3);assert.equal(merged.darogaRemindersSent,3);
+ assert.equal(merged.raw.darogaAlertsSent,3);
+});
+
 test('current target comparison preserves report intake and labels the full selected period',()=>{
  const {summarizeZones,applyPerformanceTargets}=require('../src/services/commissioner.ts');
  const {targetDelivery,reportTargetDelivery}=require('../src/services/targetDelivery.ts');
@@ -1034,8 +1049,12 @@ test('ULB corrective action accepts pending reports, requires remarks and preser
   const request = requests.at(-1); assert.equal(request.options.method, 'PATCH'); assert.deepEqual(JSON.parse(request.options.body), { status: 'ACTION_REQUIRED', remarks: 'Cleanup needed' });
 });
 
-test('ULB corrective action success refreshes the report queue and Commissioner cannot submit it', async () => {
+for (const role of ['ULB_OFFICER','COMMISSIONER']) test(role+' corrective action success refreshes the report queue and prevents duplicates', async () => {
+
   const r = await ulbReportSession(), original = global.fetch; let updated = false;
+  matrixStore.currentUser.role = role;
+  assert.equal(matrixStore.hasCapability(matrixStore.currentUser,'escalateOperationalReport','another-city'),false);
+  await assert.rejects(matrixStore.escalateOperationalReport(r.id,'  ','',matrixStore.currentUser),/reason/);
   global.fetch = async (url, options = {}) => {
     const path = new URL(url, 'http://localhost').pathname;
     if (path.endsWith('/records/record-a/status')) { updated = true; return json({ success: true }); }
@@ -1045,8 +1064,8 @@ test('ULB corrective action success refreshes the report queue and Commissioner 
   };
   await matrixStore.escalateOperationalReport(r.id, 'Fresh cleanup needed', '', matrixStore.currentUser);
   await matrixStore.ensurePage('ulb_reports'); await matrixStore.loadCollection('reports'); assert.equal(updated, true); assert.equal(matrixStore.getReports()[0].status, 'action_required');
-  matrixStore.currentUser.role = 'COMMISSIONER'; const count = requests.length;
-  await assert.rejects(matrixStore.escalateOperationalReport(r.id, 'Another request', '', matrixStore.currentUser), /cannot request/); assert.equal(requests.length, count);
+  const count = requests.length;
+  await assert.rejects(matrixStore.escalateOperationalReport(r.id, 'Another request', '', matrixStore.currentUser), /only on Pending/); assert.equal(requests.length, count);
 });
 
 test('ULB overview derives scoped outcomes and targets only from complete authorized registers', () => {

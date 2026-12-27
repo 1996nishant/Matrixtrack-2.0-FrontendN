@@ -1,6 +1,6 @@
 import React,{useEffect,useState} from 'react';
 import type {City,User,Zone,Ward} from '../../types';
-import {createPersonnel,editPersonnel,personnelModules,PERSONNEL_ROLES,PERSONNEL_MODULE_LABELS} from '../../services/personnel';
+import {createPersonnel,editPersonnel,personnelModules,PERSONNEL_ROLES,PERSONNEL_MODULE_LABELS,ZONAL_OPERATIONAL_MODULE_KEYS} from '../../services/personnel';
 import {MODULE_LABELS} from '../../services/presentation';
 import {moduleId} from '../../services/adapters';
 import {Modal} from '../../components/common/Modal';

@@ -99,3 +99,9 @@ test('employeeSummary computes daily average present and attendance rate across 
  assert.equal(noSheet.avgPresentPerDay,0);
  assert.deepEqual(Array.from(selectEmployeeRows(list,{...emptyEmployeeFilters,attendance:'present'}),r=>r.userId),['e1','e2']);
 });
+test('short beat filters use individual known lengths and strict limits',()=>{
+ const staff=[299.9,300,349.9,350,null].map((meters,i)=>employee(String(i),{assignments:[{meters:800},{meters}]}));
+ const ids=allocation=>Array.from(selectEmployeeRows(staff,{...emptyEmployeeFilters,allocation}),r=>r.userId).sort();
+ assert.deepEqual(ids('under300'),['0']);
+ assert.deepEqual(ids('under350'),['0','1','2']);
+});

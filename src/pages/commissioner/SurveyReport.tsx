@@ -1,3 +1,4 @@
+import { surveyActivity } from '../../services/surveyActivity';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarDays, Printer, Users, X } from 'lucide-react';
 import type { City, OperationalModuleId, OperationalReport, Ward } from '../../types';
@@ -23,6 +24,13 @@ const MODULES: { id: SurveyModule; total: string; target: string; done: string; 
   { id: 'ctu_gvp', total: 'Total GVPs', target: 'GVPs', done: 'GVPs Surveyed', pending: 'Pending GVPs' },
 ];
 const EMPTY_COUNTS = (): SurveyCounts => ({ total: 0, surveyed: new Set(), uncertain: false });
+
+export function wardSurveyTarget(module: SurveyModule, total: number, entry?: { target: number; percent?: number }) {
+  if (!entry) return total;
+  if (module !== 'ctu_gvp') return entry.target;
+  // Multiple Darogas can share the same registered GVPs.
+  return entry.percent == null ? Math.min(total, entry.target) : Math.ceil(total * entry.percent / 100);
+}
 const number = (value: number) => value.toLocaleString('en-IN');
 const isSurveyModule = (value: OperationalModuleId): value is SurveyModule => MODULES.some(module => module.id === value);
 
@@ -68,7 +76,7 @@ export function SurveyReport({ city, wards, assets, reports, from, to, inventory
         const key = `${row.wardId}:${module}`;
         const target = targetRows.get(key) || { target: 0, percentages: [] };
         target.target += Number(row.target);
-        const percent = Number(row.targetPercent);
+        const percent = row.targetPercent == null ? NaN : Number(row.targetPercent);
         if (row.source === 'ADMIN' && Number.isFinite(percent) && percent >= 0 && percent <= 100) target.percentages.push(percent);
         targetRows.set(key, target);
       }
@@ -88,7 +96,7 @@ export function SurveyReport({ city, wards, assets, reports, from, to, inventory
     window.addEventListener('keydown', closeOnEscape);
     return () => window.removeEventListener('keydown', closeOnEscape);
   }, [previewOpen, siPreviewOpen]);
-  const { rows, surveyors, surveyedWards } = useMemo(() => {
+  const { rows, surveyors, surveyedWards, activity, unidentified } = useMemo(() => {
     const wardMap = new Map<string, WardReport>();
     for (const ward of wards.filter(item => item.cityId === city.id)) wardMap.set(ward.id, { ward, counts: { sweeping: EMPTY_COUNTS(), toilets: EMPTY_COUNTS(), litter_bins: EMPTY_COUNTS(), nala: EMPTY_COUNTS(), ctu_gvp: EMPTY_COUNTS() }, people: new Map(), assignedPeople: new Map(), hasSurvey: false });
     for (const asset of assets) {
@@ -102,8 +110,10 @@ export function SurveyReport({ city, wards, assets, reports, from, to, inventory
     }
     const registered = new Set(assets.map(asset => `${asset.module}:${asset.id}`));
     const people = new Map<string, string>();
+    const submissions: typeof reports[number][] = [];
     for (const report of reports) {
       if (report.cityId!==city.id || report.inspectionDate<from || report.inspectionDate>to || !activeModules.some(m=>m.id===report.moduleId)) continue;
+      submissions.push(report);
       const module = report.moduleId as SurveyModule;
       const ward = wardMap.get(report.wardId);
       const personName = report.submittedByName?.trim() || 'Name unavailable';
@@ -116,13 +126,13 @@ export function SurveyReport({ city, wards, assets, reports, from, to, inventory
       else ward.counts[module].surveyed.add(report.assetId);
     }
     const values = [...wardMap.values()].filter(row => activeModules.some(({ id }) => row.counts[id].total > 0) || row.hasSurvey).sort((a, b) => geographyOrder(a.ward, b.ward));
-    return { rows: values, surveyors: people.size, surveyedWards: values.filter(row => row.hasSurvey).length };
+    return { rows: values, activity:surveyActivity(submissions), unidentified:submissions.filter(r=>!r.submittedByUserId).length, surveyors: people.size, surveyedWards: values.filter(row => row.hasSurvey).length };
   }, [assets, reports, wards, city.id, activeModules, from, to]);
   const surveyProgress = useMemo(() => {
     let target = 0, completed = 0, uncertain = false;
     for (const row of rows) for (const module of activeModules) {
       const count = row.counts[module.id];
-      target += dailyTargets?.get(`${row.ward.id}:${module.id}`)?.target ?? count.total;
+      target += wardSurveyTarget(module.id, count.total, dailyTargets?.get(`${row.ward.id}:${module.id}`));
       completed += count.surveyed.size;
       uncertain ||= count.uncertain;
     }
@@ -168,6 +178,17 @@ export function SurveyReport({ city, wards, assets, reports, from, to, inventory
       <article><span>{from===today&&to===today?'Work completed today':'Work completed in period'}</span><strong>{loading?'…':!progressAvailable?'—':number(surveyProgress.completed)}</strong><small>{progressPercent==null?'Unique tracked assets with submitted surveys':`${progressPercent}% of target · ${number(surveyProgress.completed)} of ${number(surveyProgress.target)} assets surveyed`}</small></article>
       <article><span>Target remaining</span><strong>{loading?'…':!progressAvailable?'—':number(Math.max(0,surveyProgress.target-surveyProgress.completed))}</strong><small>Configured target work not yet completed</small></article>
     </div>
+    {!loading && activity.length > 0 && <div className="survey-report__si-table-wrap">
+      <table className="survey-report__si-table">
+        <caption>Surveyor activity {incomplete ? '(partial data)' : ''} - one working day per date with a submitted report (IST)</caption>
+        <thead><tr><th>Surveyor</th><th>Working days</th><th>Reports</th><th>Submission dates</th></tr></thead>
+        <tbody>{activity.map(person=><tr key={person.id}>
+          <td>{person.name}</td><td>{person.days.size}</td><td>{person.reports.size}</td>
+          <td><details><summary>View dates</summary>{[...person.days].sort().join(', ')}</details></td>
+        </tr>)}</tbody>
+      </table>
+    </div>}
+    {!loading && unidentified>0 && <p className="survey-report__error">{unidentified} reports without surveyor IDs excluded from working days.</p>}
     <p className="survey-report__note">Targets use the configured ward and module targets for this period; modules without a configured target use all tracked assigned assets. Surveyed counts are unique assets with at least one submitted report; repeat surveys do not increase the count.</p>
     {!inventoryAvailable && <p className="survey-report__error">Asset inventory is unavailable, so total and pending counts cannot be confirmed.</p>}
     {unassignedAssets > 0 && <p className="survey-report__error">{number(unassignedAssets)} assets have no ward assignment and are not included in ward totals.</p>}
@@ -184,7 +205,7 @@ export function SurveyReport({ city, wards, assets, reports, from, to, inventory
             const count = counts[module.id], unavailable = !inventoryAvailable || relevantFailedModules.includes(module.id) || count.uncertain;
             const total = inventoryAvailable ? number(count.total) : '-';
             const targetEntry = dailyTargets?.get(`${ward.id}:${module.id}`);
-            const target = dailyTargets === null ? '…' : targetSourceFailed ? 'Unavailable' : number(targetEntry?.target ?? count.total);
+            const target = dailyTargets === null ? '…' : targetSourceFailed ? 'Unavailable' : number(wardSurveyTarget(module.id, count.total, targetEntry));
             const targetLabel = `${targetPrefix} - ${module.target}${targetEntry?.percent != null ? ` (${targetEntry.percent}%)` : ''}`;
             const surveyed = unavailable ? '-' : number(count.surveyed.size);
             const pending = unavailable ? '-' : number(Math.max(0, count.total - count.surveyed.size));
@@ -210,7 +231,7 @@ export function SurveyReport({ city, wards, assets, reports, from, to, inventory
               const count=counts[module.id],unavailable=!inventoryAvailable||relevantFailedModules.includes(module.id)||count.uncertain;
               const total=inventoryAvailable?number(count.total):'-';
               const targetEntry=dailyTargets?.get(`${ward.id}:${module.id}`);
-              const target=dailyTargets===null?'…':targetSourceFailed?'Unavailable':number(targetEntry?.target??count.total);
+              const target=dailyTargets===null?'…':targetSourceFailed?'Unavailable':number(wardSurveyTarget(module.id,count.total,targetEntry));
               const targetLabel=`${targetPrefix} - ${module.target}${targetEntry?.percent!=null?` (${targetEntry.percent}%)`:''}`;
               const surveyed=unavailable?'-':number(count.surveyed.size);
               const pending=unavailable?'-':number(Math.max(0,count.total-count.surveyed.size));

@@ -1,10 +1,10 @@
 /// <reference types="google.maps" />
-import {boundaryAppearance,boundaryCentroid,boundaryColor,boundarySpotlightMask,geometryPoints,shortBoundaryLabel,spotlightMaskOpacity,UNCOVERED_ROAD_COLOR,validCoordinates,type BoundaryShadeMode,type MapAsset,type UncoveredRoad} from './operationsMap';
+import {boundaryAppearance,boundaryCentroid,boundaryColor,boundaryHoverLabel,boundarySpotlightMask,geometryPoints,shortBoundaryLabel,spotlightMaskOpacity,UNCOVERED_ROAD_COLOR,validCoordinates,type BoundaryShadeMode,type MapAsset,type UncoveredRoad} from './operationsMap';
 import {cityFocusPoints,mapClusters} from './mapView';
 import {MODULE_LABELS,statusLabel,statusTone} from './presentation';
 import {beatDetails,beatHoverDetails} from './beatMap';
 
-export type MapBoundary={id:string;name:string;geometry:any;derived?:boolean;uploadedWardCount?:number;totalWardCount?:number;level?:'zone'|'ward'};
+export type MapBoundary={id:string;name:string;geometry:any;derived?:boolean;uploadedWardCount?:number;totalWardCount?:number;level?:'zone'|'ward';wardNumber?:number|null};
 export type MapEntry={key:string;point:[number,number];asset:MapAsset;geometry:[number,number][]};
 const tones={red:'#cd626b',yellow:'#c9a04c',green:'#4e9c7e',neutral:'#0891b2'};
 const position=(point:[number,number])=>({lat:point[0],lng:point[1]});
@@ -81,7 +81,7 @@ export function renderGoogleMap(maps:typeof google.maps,map:google.maps.Map,entr
   const boundaryById=new Map<string,MapBoundary>();
   for(const boundary of boundaries){
     boundaryById.set(boundary.id,boundary);
-    const color=boundaryColor(boundary.id),label=boundary.name+(boundary.derived?` (from ${boundary.uploadedWardCount}/${boundary.totalWardCount} wards)`:'');
+    const color=boundaryColor(boundary.id),label=boundaryHoverLabel(boundary)+(boundary.derived?` (from ${boundary.uploadedWardCount}/${boundary.totalWardCount} wards)`:'');
     for(const feature of borders.addGeoJson({type:'FeatureCollection',features:featureList(boundary.geometry)})){feature.setProperty('boundaryId',boundary.id);feature.setProperty('color',color);feature.setProperty('label',label);feature.setProperty('derived',!!boundary.derived);feature.setProperty('level',boundary.level);}
     if(boundary.derived)for(const ring of polygonRings(boundary.geometry)){
       const line=new maps.Polyline({map,path:ring.map(p=>({lat:p[1],lng:p[0]})),strokeOpacity:0,zIndex:2,icons:[{icon:{path:'M 0,-1 0,1',strokeColor:color,strokeWeight:3,strokeOpacity:1,scale:3},offset:'0',repeat:'12px'}]});

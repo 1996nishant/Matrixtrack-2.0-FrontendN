@@ -7,6 +7,7 @@ const loaders:Record<string,()=>Promise<unknown>>={
   ulb_rejected:()=>import('../pages/ulbofficer/UlbWorkspace'),
   ulb_action_req:()=>import('../pages/ulbofficer/UlbWorkspace'),
   ulb_action_taken:()=>import('../pages/ulbofficer/UlbWorkspace'),
+  ulb_exec_summary:()=>import('../pages/commissioner/ReportsExports'),
   ulb_inspection_perf:()=>import('../pages/ulbofficer/UlbWorkspace'),
   ulb_iec_issues:()=>import('../pages/ulbofficer/IecCleanlinessIssuesPage'),
   ulb_attendance:()=>import('../pages/commissioner/CommissionerAttendance'),

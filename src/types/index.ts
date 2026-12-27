@@ -250,6 +250,8 @@ export interface OperationalReport {
   photoRecaptureConfidence?: number | null;
   actionRequired?: boolean;
   actionTaken?: boolean;
+  darogaAlertsSent?: number;
+  darogaRemindersSent?: number;
   contacts?: {id?:string;role:string;name:string;phone?:string;email?:string;source:string}[];
   currentOwnerRole?: string;
   stageSince?: string;

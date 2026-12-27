@@ -240,6 +240,11 @@ export function shortBoundaryLabel(name:string):string {
   const base=clean.split(/\s+[-\u2013\u00b7]\s+/)[0]?.trim()||clean;
   return base.length>16?`${base.slice(0,15)}\u2026`:base;
 }
+export function boundaryHoverLabel(boundary:{name:string;level?:'zone'|'ward';wardNumber?:number|null}):string {
+  return boundary.level==='ward'&&boundary.wardNumber!=null
+    ? `${boundary.name} (Ward No. ${boundary.wardNumber})`
+    : boundary.name;
+}
 export function boundaryCentroid(geometry:any):[number,number]|undefined {
   const polys=extractPolygonRingsList(geometry);
   if(!polys.length)return;

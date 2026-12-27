@@ -14,6 +14,8 @@ export function mergeBeatReport(visits: InspectionVisit[]): InspectionVisit {
   if (visits.length === 1) return canonical;
   const flags = visits.map(actionLifecycle);
   const actionRequired = flags.some(f => f.required), actionTaken = flags.some(f => f.taken);
+  const darogaAlertsSent = visits.reduce((total, visit) => total + (Number(visit.raw?.darogaAlertsSent) || 0), 0);
+  const darogaRemindersSent = visits.reduce((total, visit) => total + (Number(visit.raw?.darogaRemindersSent) || 0), 0);
   const points = new Map<number, any>();
   for (const visit of [...visits].sort((a, b) => (a.submittedAt || '').localeCompare(b.submittedAt || '') || a.id.localeCompare(b.id))) {
     const payload = visit.raw?.payload || {};
@@ -25,8 +27,9 @@ export function mergeBeatReport(visits: InspectionVisit[]): InspectionVisit {
     }
   }
   const sourceReportIds = [...new Set(visits.flatMap(v => v.sourceReportIds || [v.id]))].sort();
-  return {...canonical, sourceReportIds, actionRequired, actionTaken,
+  return {...canonical, sourceReportIds, actionRequired, actionTaken, darogaAlertsSent, darogaRemindersSent,
     raw: {...canonical.raw, status: canonical.status, workspaceStatus: canonical.status, actionRequired, actionTaken,
+      darogaAlertsSent, darogaRemindersSent,
       ...(points.size ? {payload: {...canonical.raw?.payload, points: [...points.values()].sort((a,b) => a.pointIndex-b.pointIndex), submittedPointCount: points.size}} : {})}};
 }
 
