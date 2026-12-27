@@ -596,11 +596,14 @@ test('keeps module IDs distinct, permanent QC/action state and missing scores in
   assert.notEqual(sweeping.id, nala.id); assert.equal(sweeping.backendId, 'shared-id'); assert.equal(sweeping.status, 'action_required'); assert.equal(sweeping.overallScore, null); assert.equal(sweeping.photos.length, 1);
   assert.deepEqual(mapCity({ id: 'a', name: 'A', modules: [{ name: 'NALA', enabled: false }, { name: 'TOILET', enabled: true }] }).enabledModules, ['toilets']);
 });
-test('renders a sign-in form without exposing demo data or secrets', () => {
+test('signed out, sends the visitor to /login without exposing demo data or secrets', () => {
   const React = require('react'); const { renderToStaticMarkup } = require('react-dom/server');
   const App = require('../src/App.tsx').default;
-  const html = renderToStaticMarkup(React.createElement(App));
-  assert.match(html, /Sign in with your existing MatrixTrack account/); assert.doesNotMatch(html, /Demo workspace|DATABASE_URL|GEMINI_API_KEY/);
+  const original = window.location; let to; window.location = { replace: url => { to = url; } };
+  try {
+    const html = renderToStaticMarkup(React.createElement(App));
+    assert.equal(to, '/login'); assert.doesNotMatch(html, /Demo workspace|DATABASE_URL|GEMINI_API_KEY/);
+  } finally { window.location = original; }
 });
 test('renders each supported live role dashboard after server hydration', async () => {
   const React = require('react'); const { renderToStaticMarkup } = require('react-dom/server'); const App = require('../src/App.tsx').default;
@@ -2453,7 +2456,7 @@ test('target modal exposes load failures, mixed settings and partial or empty sa
   assert.match(text(tree),/No targets changed/);assert.doesNotMatch(text(tree),/target saved at/);
  }finally{harness.close();apiModule.api=original;}
 });
-test('operational map temporarily hides boundaries while keeping location filters working',async()=>{
+test('operational map shows zone and ward boundaries while keeping location filters working',async()=>{
  const React=require('react'),savedMemo=React.useMemo,apiModule=require('../src/services/api.ts'),savedApi=apiModule.api;
  const {OperationalMap}=require('../src/components/map/OperationalMap.tsx'),{CityMap}=require('../src/components/map/CityMap.tsx');
  const polygon={type:'Polygon',coordinates:[[[75,23],[76,23],[76,24],[75,24],[75,23]]]};
@@ -2463,9 +2466,9 @@ test('operational map temporarily hides boundaries while keeping location filter
  React.useMemo=read=>read();const harness=reviewHookHarness(),read=()=>OperationalMap({reports:[],currentUser:profile,onSelectReport:()=>{}}),flush=()=>new Promise(setImmediate);
  const find=(tree,match)=>boundaryTreeNodes(tree).find(match),select=(tree,label,value)=>find(tree,n=>n.props?.['aria-label']===label).props.onChange({target:{value}}),map=tree=>find(tree,n=>n.type===CityMap).props;
  try{
-  let tree=harness.render(read);await flush();tree=harness.render(read);assert.match(calls[0],/includeBoundaries=false/);assert.equal(map(tree).boundaries.length,0);assert.equal(find(tree,n=>n.props?.['aria-label']==='Boundary layer'),undefined);assert.equal(map(tree).assets.length,1);
-  select(tree,'Map zone','z1');tree=harness.render(read);assert.deepEqual(map(tree).boundaries,[]);assert.equal(map(tree).assets.length,1);select(tree,'Map ward','w2');tree=harness.render(read);assert.deepEqual(map(tree).boundaries,[]);assert.equal(map(tree).assets.length,1);
-  find(tree,n=>n.props?.['aria-label']==='Reset map filters').props.onClick();tree=harness.render(read);assert.equal(map(tree).boundaries.length,0);assert.equal(map(tree).assets.length,1);assert.ok(!boundaryTreeNodes(tree).some(n=>String(n.props?.children).includes('boundaries are always shown')));
+  let tree=harness.render(read);await flush();tree=harness.render(read);assert.match(calls[0],/includeBoundaries=true/);assert.equal(map(tree).boundaries.length,5);assert.equal(find(tree,n=>n.props?.['aria-label']==='Boundary layer'),undefined);assert.equal(map(tree).assets.length,1);
+  select(tree,'Map zone','z1');tree=harness.render(read);assert.deepEqual(map(tree).boundaries.map(b=>b.id),['z1','w1','w2']);assert.equal(map(tree).assets.length,1);select(tree,'Map ward','w2');tree=harness.render(read);assert.deepEqual(map(tree).boundaries.map(b=>b.id),['w2']);assert.equal(map(tree).assets.length,1);
+  find(tree,n=>n.props?.['aria-label']==='Reset map filters').props.onClick();tree=harness.render(read);assert.equal(map(tree).boundaries.length,5);assert.equal(map(tree).assets.length,1);assert.ok(boundaryTreeNodes(tree).some(n=>String(n.props?.children).includes('Zone & Ward boundaries are always shown')));
  }finally{harness.close();React.useMemo=savedMemo;apiModule.api=savedApi;}
 });
 
